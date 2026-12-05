@@ -19,8 +19,11 @@ export const useChatStore = create<ChatState>()(
       pinnedMessages: [],
       loading: false,
       replyingTo: null,
+      scrollTargetMessageId: null,
 
-      setActiveConversation: (id) => set({ activeConversationId: id }),
+      setActiveConversation: (id) =>
+        set({ activeConversationId: id, scrollTargetMessageId: null }),
+      setScrollTargetMessageId: (id) => set({ scrollTargetMessageId: id }),
       reset: () => {
         set({
           conversations: [],
@@ -28,6 +31,7 @@ export const useChatStore = create<ChatState>()(
           activeConversationId: null,
           convoLoading: false,
           messageLoading: false,
+          scrollTargetMessageId: null,
         });
       },
       fetchConversationById: async (convoId: string) => {
@@ -104,12 +108,75 @@ export const useChatStore = create<ChatState>()(
                   items: merged,
                   hasMore: !!cursor,
                   nextCursor: cursor ?? null,
+                  isJumped: state.messages[convoId]?.isJumped ?? false,
                 },
               },
             };
           });
         } catch (error) {
           console.error("Lỗi xảy ra khi fetchMessages:", error);
+        } finally {
+          set({ messageLoading: false });
+        }
+      },
+      fetchMessagesAround: async (conversationId, messageId) => {
+        set({ messageLoading: true });
+        try {
+          const { user } = useAuthStore.getState();
+          const { messages, cursor, hasMoreAfter } =
+            await chatService.fetchMessagesAround(conversationId, messageId);
+
+          const processed = messages.map((m) => ({
+            ...m,
+            isOwn: m.senderId === user?._id,
+          }));
+
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [conversationId]: {
+                items: processed,
+                hasMore: !!cursor,
+                nextCursor: cursor ?? null,
+                isJumped: !!hasMoreAfter,
+              },
+            },
+          }));
+          return true;
+        } catch (error) {
+          console.error("Lỗi xảy ra khi fetchMessagesAround:", error);
+          return false;
+        } finally {
+          set({ messageLoading: false });
+        }
+      },
+      resetToLatestMessages: async (conversationId) => {
+        set({ messageLoading: true });
+        try {
+          const { user } = useAuthStore.getState();
+          const { messages, cursor } = await chatService.fetchMessages(
+            conversationId,
+            "",
+          );
+
+          const processed = messages.map((m) => ({
+            ...m,
+            isOwn: m.senderId === user?._id,
+          }));
+
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [conversationId]: {
+                items: processed,
+                hasMore: !!cursor,
+                nextCursor: cursor ?? null,
+                isJumped: false,
+              },
+            },
+          }));
+        } catch (error) {
+          console.error("Lỗi xảy ra khi resetToLatestMessages:", error);
         } finally {
           set({ messageLoading: false });
         }
@@ -156,6 +223,9 @@ export const useChatStore = create<ChatState>()(
 
           set((state) => {
             const currentConvo = state.messages[convoId];
+            if (currentConvo?.isJumped) {
+              return state;
+            }
             const prevItems = currentConvo?.items ?? [];
 
             // Nếu tin nhắn đã có sẵn thì không thêm trùng
@@ -180,9 +250,15 @@ export const useChatStore = create<ChatState>()(
       },
       updateConversation: (conversation: Partial<Conversation> & { _id: string }) => {
         set((state) => ({
-          conversations: state.conversations.map((c) =>
-            c._id === conversation._id ? { ...c, ...conversation } : c,
-          ),
+          conversations: state.conversations
+            .map((c) =>
+              c._id === conversation._id ? { ...c, ...conversation } : c,
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.lastMessageAt).getTime() -
+                new Date(a.lastMessageAt).getTime(),
+            ),
         }));
       },
       markAsSeen: async () => {
@@ -212,12 +288,12 @@ export const useChatStore = create<ChatState>()(
             conversations: state.conversations.map((c) =>
               c._id === activeConversationId && c.lastMessage
                 ? {
-                    ...c,
-                    unreadCounts: {
-                      ...c.unreadCounts,
-                      [user._id]: 0,
-                    },
-                  }
+                  ...c,
+                  unreadCounts: {
+                    ...c.unreadCounts,
+                    [user._id]: 0,
+                  },
+                }
                 : c,
             ),
           }));
@@ -253,7 +329,8 @@ export const useChatStore = create<ChatState>()(
           );
 
           if (existing) {
-            get().fetchConversationById(conversation._id);
+            set({ activeConversationId: conversation._id });
+            await get().fetchConversationById(conversation._id);
           } else {
             get().addConvo(conversation);
           }
@@ -331,12 +408,12 @@ export const useChatStore = create<ChatState>()(
                 ...c,
                 mutedBy: muted
                   ? [
-                      ...(c.mutedBy ?? []),
-                      {
-                        userId: user._id,
-                        mutedUntil: mutedUntil?.toISOString() ?? null,
-                      },
-                    ]
+                    ...(c.mutedBy ?? []),
+                    {
+                      userId: user._id,
+                      mutedUntil: mutedUntil?.toISOString() ?? null,
+                    },
+                  ]
                   : (c.mutedBy ?? []).filter((m) => m.userId !== user._id),
               };
             }),

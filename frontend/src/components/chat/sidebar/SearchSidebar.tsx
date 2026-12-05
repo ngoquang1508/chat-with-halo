@@ -18,7 +18,7 @@ export const SearchSidebar: React.FC<SearchSidebar> = ({
           value={searchQuery}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Tìm kiếm cuộc trò chuyện..."
-          className="w-full pl-9 pr-9 py-2.5 text-xs rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#5865F2]/40 transition-all shadow-xs"
+          className="w-full pl-9 pr-9 py-2.5 text-xs rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#5865F2]/40 transition-all shadow-xs"
         />
       </div>
     </div>

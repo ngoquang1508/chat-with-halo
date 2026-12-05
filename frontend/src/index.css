@@ -279,6 +279,13 @@
     box-shadow: var(--shadow-bubble);
   }
 
+  /* Highlight message */
+  .highlight-message {
+    background-color: rgb(99 102 241 / 10%);
+    border-radius: 5px;
+    transition: background-color 0.3s ease;
+  }
+
   /* Scrollbar */
   .beautiful-scrollbar {
     @apply scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent dark:scrollbar-thumb-slate-600;

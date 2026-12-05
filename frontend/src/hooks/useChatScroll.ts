@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 interface UseChatScrollOptions {
@@ -8,6 +8,9 @@ interface UseChatScrollOptions {
   hasMore: boolean;
   messageLoading: boolean;
   onLoadMore: () => Promise<void>;
+  scrollTargetMessageId?: string | null;
+  onClearScrollTarget?: () => void;
+  onJumpToMessage?: (messageId: string) => Promise<boolean>;
 }
 
 // Hook quản lý toàn bộ logic cuộn trang tin nhắn:
@@ -22,6 +25,9 @@ export const useChatScroll = ({
   hasMore,
   messageLoading,
   onLoadMore,
+  scrollTargetMessageId,
+  onClearScrollTarget,
+  onJumpToMessage,
 }: UseChatScrollOptions) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const isAtBottomRef = useRef(true);
@@ -85,7 +91,7 @@ export const useChatScroll = ({
     }
 
     // Khi có thêm tin nhắn mới vào danh sách
-    if (newCount > prevCount && prevCount > 0) {
+    if (newCount > prevCount && prevCount > 0 && !scrollTargetMessageId) {
       const addedCount = newCount - prevCount;
 
       if (addedCount === 1) {
@@ -104,7 +110,7 @@ export const useChatScroll = ({
 
     prevMessageCountRef.current = newCount;
     prevScrollHeightRef.current = container.scrollHeight;
-  }, [messagesLength, activeConversationId, unreadCount]);
+  }, [messagesLength, activeConversationId, unreadCount, scrollTargetMessageId]);
 
   // Xử lý sự kiện người dùng cuộn khung chat
   const handleScroll = () => {
@@ -126,25 +132,54 @@ export const useChatScroll = ({
     }
   };
 
+  const highlightAndScroll = (targetEl: HTMLElement) => {
+    targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    targetEl.classList.remove("highlight-message");
+    void targetEl.offsetWidth;
+    targetEl.classList.add("highlight-message");
+
+    setTimeout(() => {
+      targetEl.classList.remove("highlight-message");
+    }, 4000);
+  };
+
+  // Tự động cuộn tới tin nhắn mục tiêu sau khi vừa tải cửa sổ ngữ cảnh
+  useEffect(() => {
+    if (!scrollTargetMessageId) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    const targetEl = container.querySelector(
+      `[data-message-id="${scrollTargetMessageId}"]`,
+    ) as HTMLElement | null;
+
+    if (targetEl) {
+      requestAnimationFrame(() => highlightAndScroll(targetEl));
+      onClearScrollTarget?.();
+    }
+  }, [scrollTargetMessageId, messagesLength, onClearScrollTarget]);
+
   // Cuộn đến một tin nhắn cụ thể và tạo hiệu ứng nhấp nháy highlight
-  const handleScrollToMessage = (messageId: string) => {
+  const handleScrollToMessage = async (messageId: string) => {
     const container = containerRef.current;
     if (!container) return;
 
     const targetEl = container.querySelector(
       `[data-message-id="${messageId}"]`,
-    ) as HTMLElement;
+    ) as HTMLElement | null;
 
     if (targetEl) {
-      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-
-      targetEl.classList.add("highlight-message");
-      setTimeout(() => {
-        targetEl.classList.remove("highlight-message");
-      }, 2000);
-    } else {
-      toast.info("Tin nhắn đã quá cũ hoặc không còn tồn tại");
+      highlightAndScroll(targetEl);
+      return;
     }
+
+    if (onJumpToMessage) {
+      const found = await onJumpToMessage(messageId);
+      if (found) return;
+    }
+
+    toast.info("Tin nhắn đã quá cũ hoặc không còn tồn tại");
   };
 
   return {

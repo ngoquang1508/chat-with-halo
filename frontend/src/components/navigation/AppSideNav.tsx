@@ -1,19 +1,17 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router";
 import {
   MessagesSquare,
   Settings,
   Sun,
   Moon,
   LogOut,
-  ContactRound,
   UsersRound,
 } from "lucide-react";
 
 import { useThemeStore } from "@/stores/useThemeStore";
 import { useAuthStore } from "@/stores/useAuthStore";
-import { useFriendStore } from "@/stores/useFriendStore";
 import { useChatStore } from "@/stores/useChatStore";
+import { useFriendStore } from "@/stores/useFriendStore";
 
 import {
   DropdownMenu,
@@ -25,15 +23,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { Logo } from "../common/Logo";
-import ProfileDialog from "../profile/ProfileDialog";
 
-import type { NavDesktopTab } from "@/types/navigation";
+import type { NavMobileTab } from "@/types/navigation";
 import UserAvatar from "../common/UserAvatar";
-import StatusBadge from "../common/StatusBadge";
+import { LogoutConfirmDialog } from "@/components/dialogs/LogoutConfirmDialog";
 
-interface AppNavRailProps {
-  activeTab: NavDesktopTab;
-  onTabChange: (tab: NavDesktopTab) => void;
+interface AppSideNavProps {
+  activeTab: NavMobileTab;
+  onTabChange: (tab: NavMobileTab) => void;
   onOpenNewGroup?: () => void;
   onOpenAddFriend?: () => void;
   onOpenFriendRequests?: () => void;
@@ -42,26 +39,16 @@ interface AppNavRailProps {
 /**
  * Thanh điều hướng bên trái (Desktop & Tablet)
  */
-export const AppNavRail: React.FC<AppNavRailProps> = ({
+export const AppSideNav: React.FC<AppSideNavProps> = ({
   activeTab,
   onTabChange,
 }) => {
-  const [profileOpen, setProfileOpen] = useState(false);
-  const navigate = useNavigate();
-
-  const handleLogout = async () => {
-    try {
-      await signOut();
-      navigate("/signin");
-    } catch (error) {
-      console.error("Lỗi khi đăng xuất:", error);
-    }
-  };
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
 
   const { isDark, toggleTheme } = useThemeStore();
-  const { user, signOut } = useAuthStore();
-  const { unreadRequestCount } = useFriendStore();
+  const { user } = useAuthStore();
   const { conversations } = useChatStore();
+  const { unreadRequestCount } = useFriendStore();
 
   // Tổng số tin nhắn chưa đọc
   const totalUnreadMessages = conversations.reduce(
@@ -71,11 +58,10 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
   );
 
   // Class dùng chung cho các nút điều hướng
-  const getNavButtonClass = (tab: NavDesktopTab) =>
-    `relative size-12 rounded-2xl flex items-center justify-center transition-all duration-200 ${
-      activeTab === tab
-        ? "bg-indigo-50 dark:bg-indigo-950/60 text-[#5865F2] dark:text-indigo-400 font-semibold shadow-xs"
-        : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+  const getNavButtonClass = (tab: NavMobileTab) =>
+    `relative size-12 rounded-2xl flex items-center justify-center transition-all duration-200 ${activeTab === tab
+      ? "bg-indigo-50 dark:bg-indigo-950/60 text-[#5865F2] dark:text-indigo-400 font-semibold shadow-xs"
+      : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
     }`;
 
   return (
@@ -117,36 +103,21 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
             )}
           </button>
 
-          {/* Bạn bè */}
+          {/* Mọi người */}
           <button
             type="button"
-            title="Bạn bè"
-            aria-label="Bạn bè"
+            title="Mọi người"
+            aria-label="Mọi người"
             aria-current={activeTab === "friends" ? "page" : undefined}
             onClick={() => {
               onTabChange("friends");
             }}
             className={getNavButtonClass("friends")}
           >
-            <ContactRound className="size-5" />
-          </button>
-
-          {/* Nhóm */}
-          <button
-            type="button"
-            title="Nhóm"
-            aria-label="Nhóm"
-            aria-current={activeTab === "groups" ? "page" : undefined}
-            onClick={() => {
-              onTabChange("groups");
-            }}
-            className={getNavButtonClass("groups")}
-          >
             <UsersRound className="size-5" />
-
             {unreadRequestCount > 0 && (
               <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-amber-500 rounded-full flex items-center justify-center">
-                {unreadRequestCount}
+                {unreadRequestCount > 99 ? "99+" : unreadRequestCount}
               </span>
             )}
           </button>
@@ -174,7 +145,6 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
             <button
               type="button"
               aria-label="Menu tài khoản"
-              className="relative rounded-full outline-none cursor-pointer"
             >
               <UserAvatar
                 name={user?.displayName || "Bạn"}
@@ -182,8 +152,8 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
                 avatarUrl={
                   user?.avatarUrl || user?.displayName?.charAt(0).toUpperCase()
                 }
+                className="border-[1px] border-blue-200"
               />
-              <StatusBadge status={"online"} />
             </button>
           </DropdownMenuTrigger>
 
@@ -207,9 +177,9 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
 
             <DropdownMenuSeparator />
 
-            {/* Cài đặt tài khoản */}
+            {/* Cài đặt tài khoản */} 
             <DropdownMenuItem
-              onSelect={() => setProfileOpen(true)}
+              onSelect={() => onTabChange("profile")}
               className="rounded-xl cursor-pointer"
             >
               <Settings className="size-4 mr-2 text-slate-500" />
@@ -218,7 +188,7 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
 
             {/* Đăng xuất */}
             <DropdownMenuItem
-              onSelect={handleLogout}
+              onSelect={() => setLogoutDialogOpen(true)}
               className="rounded-xl text-rose-600 dark:text-rose-400 cursor-pointer focus:bg-rose-50 dark:focus:bg-rose-950/30"
             >
               <LogOut className="size-4 mr-2" />
@@ -227,8 +197,10 @@ export const AppNavRail: React.FC<AppNavRailProps> = ({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {/* Hộp thoại thông tin cá nhân */}
-        <ProfileDialog open={profileOpen} setOpen={setProfileOpen} />
+        <LogoutConfirmDialog
+          open={logoutDialogOpen}
+          onOpenChange={setLogoutDialogOpen}
+        />
       </div>
     </aside>
   );

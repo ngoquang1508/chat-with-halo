@@ -37,6 +37,7 @@ export interface ChatState {
       items: Message[];
       hasMore: boolean; // infinite-scroll
       nextCursor?: string | null; // phân trang
+      isJumped?: boolean;
     }
   >;
   activeConversationId: string | null;
@@ -45,12 +46,16 @@ export interface ChatState {
   loading: boolean;
   pinnedMessages: Message[];
   replyingTo: Message | null;
+  scrollTargetMessageId: string | null;
   reset: () => void;
 
   setActiveConversation: (id: string | null) => void;
+  setScrollTargetMessageId: (id: string | null) => void;
   fetchConversationById: (convoId: string) => void;
   fetchConversations: () => Promise<void>;
   fetchMessages: (conversationId?: string) => Promise<void>;
+  fetchMessagesAround: (conversationId: string, messageId: string) => Promise<boolean>;
+  resetToLatestMessages: (conversationId: string) => Promise<void>;
   sendDirectMessage: (
     recipientId: string,
     content: string,
@@ -105,6 +110,7 @@ export interface FriendState {
   unreadRequestCount: number;
   isRequestDialogOpen: boolean; // flag để socket biết dialog có đang mở không
   searchByUsername: (username: string) => Promise<User | null>;
+  searchUsers: (query: string) => Promise<User[]>;
   addFriend: (to: string, message?: string) => Promise<AddFriendResult>;
   getAllFriendRequests: () => Promise<void>;
   acceptRequest: (requestId: string) => Promise<void>;

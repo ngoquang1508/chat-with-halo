@@ -99,9 +99,9 @@ const MessageItem = ({
 
   return (
     <div
-      className="flex flex-col"
       data-message-item
       data-message-id={message._id}
+      className="flex flex-col mb-1.5"
     >
       {isShowTime && (
         <span className="flex justify-center text-xs text-muted-foreground mt-2.5 mb-1">
@@ -113,7 +113,7 @@ const MessageItem = ({
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         className={cn(
-          "flex items-center gap-1 message-bounce mt-1 px-2 rounded-lg",
+          "flex items-center gap-1.5 message-bounce mt-1 px-2 rounded-lg",
           message.isOwn ? "justify-end" : "justify-start",
         )}
       >

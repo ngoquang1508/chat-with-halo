@@ -6,15 +6,12 @@ import type { Conversation } from "@/types/chat";
 
 import { ChatSidebarHeader } from "./ChatSidebarHeader";
 import { FriendsStoriesRow } from "./FriendsStoriesRow";
-import { FilterPills, type FilterType } from "./FilterPills";
+import { ConversationFilters, type FilterType } from "./ConversationFilters";
 import { SearchSidebar } from "./SearchSidebar";
 import { ConversationList } from "./ConversationList";
-import { AppBottomNav } from "@/components/navigation/AppBottomNav";
-import type { NavMobileTab } from "@/types/navigation";
 
 interface ChatSidebarProps {
-  onOpenCreateChat: () => void;
-  onOpenFriendRequests: () => void;
+  onOpenNewMessageDialog: () => void;
 }
 
 /**
@@ -22,8 +19,7 @@ interface ChatSidebarProps {
  * tìm kiếm và lọc conversation.
  */
 export const ChatSidebar: React.FC<ChatSidebarProps> = ({
-  onOpenCreateChat,
-  onOpenFriendRequests,
+  onOpenNewMessageDialog,
 }) => {
   const { user } = useAuthStore();
 
@@ -37,8 +33,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   } = useChatStore();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<NavMobileTab>("conversations");
-  const [filter, setFilter] = useState<FilterType>("all");
+  const [currentFilter, setCurrentFilter] = useState<FilterType>("all");
 
   // Chuẩn hóa từ khóa tìm kiếm
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -60,12 +55,12 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
   const filteredConversations = useMemo(() => {
     return conversations.filter((convo: Conversation) => {
       // Filter theo loại conversation
-      if (filter === "direct" && convo.type !== "direct") return false;
-      if (filter === "group" && convo.type !== "group") return false;
+      if (currentFilter === "direct" && convo.type !== "direct") return false;
+      if (currentFilter === "group" && convo.type !== "group") return false;
 
       // Filter conversation chưa đọc
       if (
-        filter === "unread" &&
+        currentFilter === "unread" &&
         (!user || (convo.unreadCounts?.[user._id] ?? 0) === 0)
       ) {
         return false;
@@ -88,14 +83,13 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
 
       return (other?.displayName ?? "").toLowerCase().includes(normalizedQuery);
     });
-  }, [conversations, filter, normalizedQuery, user]);
+  }, [conversations, currentFilter, normalizedQuery, user]);
 
   return (
     <div className="relative flex h-full w-full flex-shrink-0 select-none flex-col overflow-hidden border-r border-slate-200/70 bg-[#f8f9fd] dark:border-slate-800 dark:bg-slate-900/90 md:w-[340px] lg:w-[360px]">
       {/* Header */}
       <ChatSidebarHeader
-        onOpenCreateChat={onOpenCreateChat}
-        onOpenFriendRequests={onOpenFriendRequests}
+        onOpenNewMessageDialog={onOpenNewMessageDialog}
       />
 
       {/* Search */}
@@ -105,7 +99,10 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
       <FriendsStoriesRow />
 
       {/* Filters */}
-      <FilterPills currentFilter={filter} onFilterChange={setFilter} />
+      <ConversationFilters
+        currentFilter={currentFilter}
+        onFilterChange={setCurrentFilter}
+      />
 
       {/* Conversations */}
       <ConversationList
@@ -114,9 +111,6 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         loading={convoLoading}
         onSelectConversation={handleSelectConversation}
       />
-
-      {/* Navigator mobile */}
-      <AppBottomNav activeTab={activeTab} onTabChange={setActiveTab} />
     </div>
   );
 };

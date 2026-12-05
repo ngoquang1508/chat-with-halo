@@ -1,10 +1,10 @@
+
 import React from "react";
-import { MessagesSquare, ContactRound, UsersRound } from "lucide-react";
+import { CircleUserRound, MessagesSquare, UsersRound } from "lucide-react";
 import { useChatStore } from "@/stores/useChatStore";
-import { useFriendStore } from "@/stores/useFriendStore";
 import { useAuthStore } from "@/stores/useAuthStore";
+import { useFriendStore } from "@/stores/useFriendStore";
 import type { NavMobileTab } from "@/types/navigation";
-import UserAvatar from "../common/UserAvatar";
 
 interface AppBottomNavProps {
   activeTab: NavMobileTab;
@@ -29,27 +29,43 @@ export const AppBottomNav: React.FC<AppBottomNavProps> = ({
   );
 
   // Xác định vị trí tab đang active
-  const tabs = ["conversations", "friends", "groups", "profile"] as const;
-  const activeIndex = tabs.indexOf(activeTab);
+  const tabs: readonly NavMobileTab[] = [
+    "conversations",
+    "friends",
+    "profile",
+  ];
+  const activeIndex = Math.max(0, tabs.indexOf(activeTab));
 
-  const getTabClass = (tab: AppBottomNavProps["activeTab"]) =>
-    `relative flex flex-col items-center justify-center flex-1 h-[94%] gap-1 rounded-full transition-colors duration-300 ${
-      activeTab === tab
-        ? "text-indigo-600 dark:text-indigo-300 font-semibold"
-        : "text-slate-500 dark:text-slate-400"
+  const getTabClass = (tab: NavMobileTab) =>
+    `relative z-10 flex flex-col items-center justify-center flex-1 h-[94%] gap-1 rounded-full transition-all duration-300 ease-out cursor-pointer ${activeTab === tab
+      ? "text-indigo-600 dark:text-white"
+      : "text-slate-500 dark:text-slate-300"
     }`;
 
   return (
-    <div className=" md:hidden fixed bottom-2 left-4 right-4 h-14 mx-0">
-      <nav className="relative overflow-hidden rounded-full md:hidden h-full px-0.5 flex items-center justify-evenly bg-white/70 dark:bg-slate-900/75 backdrop-blur-2xl border border-white/60 dark:border-white/10 shadow-lg shadow-slate-900/5 dark:shadow-black/20">
+    <div className="md:hidden fixed bottom-2 left-4 right-4 h-16 mx-0 z-40">
+      <nav
+        className="
+          relative isolate overflow-hidden
+          h-full px-1
+          flex items-center justify-evenly
+          rounded-full
+          backdrop-blur-xs backdrop-saturate-150
+          bg-white/35 dark:bg-white/[0.06]
+          border border-white/50 dark:border-white/10
+          shadow-sm
+          transition-all duration-300 ease-out
+        "
+      >
+        {/* Hiệu ứng nền cho tab đang active */}
         <div
           className="
             absolute top-1 bottom-1 left-1
-            w-[calc((100%-0.5rem)/4)]
+            w-[calc((100%-0.5rem)/3)]
             rounded-full
-            bg-indigo-500/10 dark:bg-indigo-400/15
-            ring-1 ring-indigo-500/10 dark:ring-indigo-300/10
-            shadow-sm
+            backdrop-blur-xl
+            border border-white/40 dark:border-white/10
+            shadow-[0_2px_12px_rgba(88,101,242,0.12)]
             pointer-events-none
             transition-transform duration-300 ease-in-out
           "
@@ -61,56 +77,59 @@ export const AppBottomNav: React.FC<AppBottomNavProps> = ({
         {/* Tab conversations */}
         <button
           type="button"
+          aria-label="Tin nhắn"
+          aria-current={activeTab === "conversations" ? "page" : undefined}
           onClick={() => onTabChange("conversations")}
           className={getTabClass("conversations")}
         >
           <div className="relative">
-            <MessagesSquare className="size-6" />
+            <div className="flex flex-col items-center gap-1">
+              <MessagesSquare className="size-5" />
+              <span className="text-[11px]">Đoạn chat</span>
+            </div>
+
             {totalUnreadMessages > 0 && (
-              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 text-[9px] font-bold text-white bg-rose-500 rounded-full flex items-center justify-center">
+              <span className="absolute -top-1 right-0 min-w-[16px] h-4 px-1 text-[9px] font-bold text-white bg-rose-500 rounded-full flex items-center justify-center">
                 {totalUnreadMessages > 99 ? "99+" : totalUnreadMessages}
               </span>
             )}
           </div>
         </button>
 
-        {/* Tab bạn bè */}
+        {/* Tab mọi người */}
         <button
           type="button"
+          aria-label="Mọi người"
+          aria-current={activeTab === "friends" ? "page" : undefined}
           onClick={() => onTabChange("friends")}
           className={getTabClass("friends")}
         >
-          <ContactRound className="size-6" />
-        </button>
-
-        {/* Tab nhóm */}
-        <button
-          type="button"
-          onClick={() => onTabChange("groups")}
-          className={getTabClass("groups")}
-        >
           <div className="relative">
-            <UsersRound className="size-6" />
+            <div className="flex flex-col items-center gap-1">
+              <UsersRound className="size-5" />
+              <span className="text-[11px]">Mọi người</span>
+            </div>
+
             {unreadRequestCount > 0 && (
-              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 text-[9px] font-bold text-white bg-amber-500 rounded-full flex items-center justify-center">
-                {unreadRequestCount}
+              <span className="absolute -top-1 right-0 min-w-[16px] h-4 px-1 text-[9px] font-bold text-white bg-amber-500 rounded-full flex items-center justify-center">
+                {unreadRequestCount > 99 ? "99+" : unreadRequestCount}
               </span>
             )}
           </div>
         </button>
 
-        {/* Tab profile + setting */}
+        {/* Tab profile */}
         <button
           type="button"
+          aria-label="Trang cá nhân"
           onClick={() => onTabChange("profile")}
+          aria-current={activeTab === "profile" ? "page" : undefined}
           className={getTabClass("profile")}
         >
-          <UserAvatar
-            name={user?.username || "Bạn"}
-            type="sidebar"
-            avatarUrl={user?.avatarUrl || undefined}
-            className="!size-7 border-2 border-zinc-500 dark:border-zinc-100"
-          />
+          <div className="flex flex-col items-center gap-1">
+            <CircleUserRound className="size-5" />
+            <span className="text-[11px]">Cá nhân</span>
+          </div>
         </button>
       </nav>
     </div>

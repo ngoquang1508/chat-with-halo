@@ -44,36 +44,46 @@ const PersonalInfoForm = ({ userInfo }: Props) => {
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="space-y-4 mt-6">
+      <CardContent className="space-y-6 mt-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {PERSONAL_FIELDS.map(({ key, label, type }) => (
             <div key={key} className="space-y-2">
-              <Label htmlFor={key}>{label}</Label>
+              <Label htmlFor={key} className="text-sm font-medium text-foreground">
+                {label}
+              </Label>
               <Input
                 id={key}
                 type={type ?? "text"}
                 value={userInfo[key] ?? ""}
                 onChange={() => {}}
-                className="glass-light border-border/30"
+                className="h-10 rounded-xl bg-background/60 dark:bg-slate-900/50 border-border/50 focus-visible:ring-primary/30"
               />
             </div>
           ))}
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="bio">Giới thiệu</Label>
+          <Label htmlFor="bio" className="text-sm font-medium text-foreground">
+            Giới thiệu
+          </Label>
           <Textarea
             id="bio"
             rows={3}
+            placeholder="Viết vài dòng giới thiệu về bản thân..."
             value={userInfo.bio ?? ""}
             onChange={() => {}}
-            className="glass-light border-border/30 resize-none"
+            className="rounded-xl bg-background/60 dark:bg-slate-900/50 border-border/50 focus-visible:ring-primary/30 resize-none"
           />
         </div>
 
-        <Button className="w-full md:w-auto bg-gradient-primary hover:opacity-90 transition-opacity">
-          Lưu thay đổi
-        </Button>
+        <div className="flex justify-end pt-2 border-t border-border/40">
+          <Button
+            type="button"
+            className="w-full md:w-auto rounded-xl px-6 bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs transition-colors cursor-pointer"
+          >
+            Lưu thay đổi
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

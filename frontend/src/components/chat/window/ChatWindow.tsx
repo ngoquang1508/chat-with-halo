@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { toast } from "sonner";
 import type { Conversation } from "@/types/chat";
 import { useChatStore } from "@/stores/useChatStore";
 import { ChatHeader } from "./ChatHeader";
@@ -16,8 +17,36 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   isInfoOpen,
   onToggleInfo,
 }) => {
-  const { pinnedMessages, unpinMessage, pinMessage } = useChatStore();
+  const {
+    pinnedMessages,
+    unpinMessage,
+    pinMessage,
+    fetchMessagesAround,
+    setScrollTargetMessageId,
+  } = useChatStore();
   const [quickReplyText, setQuickReplyText] = useState<string>("");
+
+  const handleHeaderScrollToMessage = async (id: string) => {
+    const targetEl = document.querySelector(
+      `[data-message-id="${id}"]`,
+    ) as HTMLElement | null;
+
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetEl.classList.add("highlight-message");
+      setTimeout(() => {
+        targetEl.classList.remove("highlight-message");
+      }, 5000);
+      return;
+    }
+
+    const ok = await fetchMessagesAround(selectedConvo._id, id);
+    if (ok) {
+      setScrollTargetMessageId(id);
+    } else {
+      toast.info("Tin nhắn đã quá cũ hoặc không còn tồn tại");
+    }
+  };
 
   return (
     <div className="flex flex-col h-full flex-1 min-w-0 bg-[#f4f6fc]/50 dark:bg-slate-950/60 overflow-hidden relative">
@@ -26,11 +55,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         chat={selectedConvo}
         pinnedMessages={pinnedMessages}
         onUnpin={unpinMessage}
-        onScrollToMessage={(id) => {
-          document
-            .querySelector(`[data-message-id="${id}"]`)
-            ?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }}
+        onScrollToMessage={handleHeaderScrollToMessage}
         isInfoOpen={isInfoOpen}
         onToggleInfo={onToggleInfo}
       />

@@ -7,6 +7,7 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const PrivacySettings = () => (
   <Card className="glass-strong border-border/30">
@@ -25,6 +26,7 @@ const PrivacySettings = () => (
         <Button
           variant="outline"
           className="w-full justify-start glass-light border-border/30 hover:text-warning"
+          onClick={() => toast.info("Tính năng sẽ được phát triển trong tương lai")}
         >
           <Shield className="h-4 w-4 mr-2" />
           Đổi mật khẩu
@@ -33,6 +35,7 @@ const PrivacySettings = () => (
         <Button
           variant="outline"
           className="w-full justify-start glass-light border-border/30 hover:text-info"
+          onClick={() => toast.info("Tính năng sẽ được phát triển trong tương lai")}
         >
           <Bell className="h-4 w-4 mr-2" />
           Cài đặt thông báo
@@ -41,6 +44,7 @@ const PrivacySettings = () => (
         <Button
           variant="outline"
           className="w-full justify-start glass-light border-border/30 hover:text-destructive"
+          onClick={() => toast.info("Tính năng sẽ được phát triển trong tương lai")}
         >
           <ShieldBan className="size-4 mr-2" />
           Chặn & Báo cáo

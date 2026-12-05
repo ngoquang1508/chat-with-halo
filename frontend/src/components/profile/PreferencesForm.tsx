@@ -1,4 +1,4 @@
-import { Sun, Moon, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import {
   Card,
   CardHeader,
@@ -8,11 +8,9 @@ import {
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { useThemeStore } from "@/stores/useThemeStore";
 import { useState } from "react";
 
 const PreferencesForm = () => {
-  const { isDark, toggleTheme } = useThemeStore();
 
   //   các bạn cần handle logic setOnlineStatus
   const [onlineStatus, setOnlineStatus] = useState(false);
@@ -30,28 +28,6 @@ const PreferencesForm = () => {
       </CardHeader>
 
       <CardContent className="space-y-6 mt-6">
-        {/* Dark Mode */}
-        <div className="flex items-center justify-between">
-          <div>
-            <Label htmlFor="theme-toggle" className="text-base font-medium">
-              Chế độ {isDark ? "Sáng" : "Tối"}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              Chuyển đổi giữa giao diện sáng và tối
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Sun className="h-4 w-4 text-muted-foreground" />
-            <Switch
-              id="theme-toggle"
-              checked={isDark}
-              onCheckedChange={toggleTheme}
-              className="data-[state=checked]:bg-primary-glow"
-            />
-            <Moon className="h-4 w-4 text-muted-foreground" />
-          </div>
-        </div>
-
         {/* Online Status */}
         <div className="flex items-center justify-between">
           <div>

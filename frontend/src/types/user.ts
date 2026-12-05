@@ -15,6 +15,7 @@ export interface Friend {
   username: string;
   displayName: string;
   avatarUrl?: string;
+  bio?: string;
 }
 
 export interface FriendRequest {
@@ -24,12 +25,14 @@ export interface FriendRequest {
     username: string;
     displayName: string;
     avatarUrl?: string;
+    bio?: string;
   };
   to?: {
     _id: string;
     username: string;
     displayName: string;
     avatarUrl?: string;
+    bio?: string;
   };
   message: string;
   status?: "pending" | "accepted" | "declined";

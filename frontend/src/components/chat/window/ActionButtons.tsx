@@ -184,7 +184,7 @@ const ActionButtons = ({
 
           <div className="flex justify-end pt-2">
             <Button
-              variant="ghost"
+              variant="default"
               size="sm"
               onClick={() => setRecallOpen(false)}
             >

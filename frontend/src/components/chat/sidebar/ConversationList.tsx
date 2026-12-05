@@ -36,7 +36,7 @@ export const ConversationList = ({
 
   return (
     <ScrollArea className="flex-1 min-h-0">
-      <div className="pb-16 md:pb-0">
+      <div className="px-2 pb-16 md:pb-0">
         {conversations.map((convo) => (
           <ConversationCard
             key={convo._id}

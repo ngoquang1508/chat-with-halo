@@ -27,6 +27,22 @@ export const chatService = {
     return { messages: res.data.messages, cursor: res.data.nextCursor };
   },
 
+  async fetchMessagesAround(
+    id: string,
+    messageId: string,
+    limit = 20,
+  ): Promise<FetchMessageProps & { hasMoreAfter?: boolean }> {
+    const res = await api.get(
+      `/conversations/${id}/messages/around/${messageId}?limit=${limit}`,
+    );
+
+    return {
+      messages: res.data.messages,
+      cursor: res.data.nextCursor,
+      hasMoreAfter: res.data.hasMoreAfter,
+    };
+  },
+
   async sendDirectMessage(
     recipientId: string,
     content: string = "",

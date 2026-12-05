@@ -24,6 +24,19 @@ export const useFriendStore = create<FriendState>((set, get) => ({
     }
   },
 
+  searchUsers: async (query) => {
+    try {
+      set({ loading: true });
+      const users = await friendService.searchUsers(query);
+      return users;
+    } catch (error) {
+      console.error("Lỗi xảy ra khi tìm kiếm người dùng", error);
+      return [];
+    } finally {
+      set({ loading: false });
+    }
+  },
+
   addFriend: async (to, message) => {
     try {
       set({ loading: true });
@@ -70,14 +83,27 @@ export const useFriendStore = create<FriendState>((set, get) => ({
       set({ loading: true });
       const res = await friendService.acceptRequest(requestId);
 
-      set((state) => ({
-        receivedList: state.receivedList.map((r) =>
-          r._id === requestId ? { ...r, status: "accepted" } : r,
-        ),
-        friends: [...state.friends, res.newFriend],
-      }));
+      set((state) => {
+        const updatedReceived = state.receivedList.map((r) =>
+          r._id === requestId ? { ...r, status: "accepted" as const } : r,
+        );
+        const newFriend = res?.newFriend;
+        const nextFriends =
+          newFriend && !state.friends.some((f) => f._id === newFriend._id)
+            ? [...state.friends, newFriend]
+            : state.friends;
+
+        return {
+          receivedList: updatedReceived,
+          friends: nextFriends,
+          unreadRequestCount: state.isRequestDialogOpen
+            ? 0
+            : updatedReceived.filter((r) => (r.status ?? "pending") === "pending").length,
+        };
+      });
     } catch (error) {
       console.error("Lỗi xảy ra khi chấp nhận lời mời kết bạn", error);
+      throw error;
     } finally {
       set({ loading: false });
     }
@@ -88,13 +114,21 @@ export const useFriendStore = create<FriendState>((set, get) => ({
       set({ loading: true });
       await friendService.declineRequest(requestId);
 
-      set((state) => ({
-        receivedList: state.receivedList.map((r) =>
-          r._id === requestId ? { ...r, status: "declined" } : r,
-        ),
-      }));
+      set((state) => {
+        const updatedReceived = state.receivedList.map((r) =>
+          r._id === requestId ? { ...r, status: "declined" as const } : r,
+        );
+
+        return {
+          receivedList: updatedReceived,
+          unreadRequestCount: state.isRequestDialogOpen
+            ? 0
+            : updatedReceived.filter((r) => (r.status ?? "pending") === "pending").length,
+        };
+      });
     } catch (error) {
       console.error("Lỗi xảy ra khi từ chối lời mời kết bạn", error);
+      throw error;
     } finally {
       set({ loading: false });
     }

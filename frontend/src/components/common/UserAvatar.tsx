@@ -29,7 +29,7 @@ const UserAvatar = ({ type, name, avatarUrl, className }: IUserAvatarProps) => {
         alt={name}
         loading="lazy"
       />
-      <AvatarFallback className={`${bgColor} text-white font-semibold`}>
+      <AvatarFallback className={`${bgColor} font-semibold`}>
         {name.charAt(0)}
       </AvatarFallback>
     </Avatar>

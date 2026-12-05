@@ -2,8 +2,13 @@ import api from "@/lib/axios";
 
 export const friendService = {
   async searchByUsername(username: string) {
-    const res = await api.get(`/users/search?username=${username}`);
+    const res = await api.get(`/users/search?username=${encodeURIComponent(username)}`);
     return res.data.user;
+  },
+
+  async searchUsers(query: string) {
+    const res = await api.get(`/users/search?username=${encodeURIComponent(query)}`);
+    return res.data.users ?? (res.data.user ? [res.data.user] : []);
   },
 
   async sendFriendRequest(to: string, message?: string) {
@@ -24,9 +29,10 @@ export const friendService = {
   async acceptRequest(requestId: string) {
     try {
       const res = await api.post(`/friends/requests/${requestId}/accept`);
-      return res.data.requestAcceptedBy;
+      return res.data;
     } catch (error) {
       console.error("Lỗi khi gửi acceptRequest", error);
+      throw error;
     }
   },
 
@@ -35,6 +41,7 @@ export const friendService = {
       await api.post(`/friends/requests/${requestId}/decline`);
     } catch (error) {
       console.error("Lỗi khi gửi declineRequest", error);
+      throw error;
     }
   },
 

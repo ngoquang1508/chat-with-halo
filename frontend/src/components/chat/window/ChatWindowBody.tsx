@@ -8,6 +8,7 @@ import ChatWelcomeScreen from "./ChatWelcomeScreen";
 import MessageItem from "./MessageItem";
 import ChatEmptyState from "./ChatEmptyState";
 import MessagesLoadingSkeleton from "@/components/skeleton/MessagesLoadingSkeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface ChatWindowBodyProps {
   onPin?: (message: Message) => void;
@@ -23,6 +24,18 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
     activeConversationId ? state.messages[activeConversationId] : undefined,
   );
   const fetchMessages = useChatStore((state) => state.fetchMessages);
+  const fetchMessagesAround = useChatStore(
+    (state) => state.fetchMessagesAround,
+  );
+  const resetToLatestMessages = useChatStore(
+    (state) => state.resetToLatestMessages,
+  );
+  const scrollTargetMessageId = useChatStore(
+    (state) => state.scrollTargetMessageId,
+  );
+  const setScrollTargetMessageId = useChatStore(
+    (state) => state.setScrollTargetMessageId,
+  );
   const messageLoading = useChatStore((state) => state.messageLoading);
   const { user } = useAuthStore();
 
@@ -32,6 +45,7 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
 
   const messages = convoData?.items ?? [];
   const hasMore = convoData?.hasMore ?? false;
+  const isJumped = convoData?.isJumped ?? false;
   const selectedConvo = conversations.find(
     (c) => c._id === activeConversationId,
   );
@@ -59,6 +73,16 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
     hasMore,
     messageLoading,
     onLoadMore: () => fetchMessages(activeConversationId ?? undefined),
+    scrollTargetMessageId,
+    onClearScrollTarget: () => setScrollTargetMessageId(null),
+    onJumpToMessage: async (messageId) => {
+      if (!activeConversationId) return false;
+      const ok = await fetchMessagesAround(activeConversationId, messageId);
+      if (ok) {
+        setScrollTargetMessageId(messageId);
+      }
+      return ok;
+    },
   });
 
   if (!selectedConvo) return <ChatWelcomeScreen />;
@@ -72,7 +96,7 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
   }
 
   return (
-    <div className="pl-2 py-2 bg-transparent h-full flex flex-col overflow-hidden relative">
+    <div className="relative pl-2 pb-2 bg-transparent h-full flex flex-col overflow-hidden">
       <div
         ref={containerRef}
         onScroll={handleScroll}
@@ -80,8 +104,17 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
       >
         {/* Loading khi cuộn lên đỉnh để tải thêm tin cũ */}
         {hasMore && messageLoading && (
-          <div className="flex items-center justify-center py-2">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <div className="flex flex-col gap-2 px-4 py-2">
+            {/* Tin nhắn bên trái */}
+            <div className="flex items-end gap-1.5 max-w-[70%]">
+              <Skeleton className="size-8 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800" />
+              <Skeleton className="h-8 w-36 rounded-xl bg-slate-200 dark:bg-slate-800" />
+            </div>
+
+            {/* Tin nhắn bên phải */}
+            <div className="flex items-end justify-end self-end max-w-[70%]">
+              <Skeleton className="h-8 w-44 rounded-xl bg-slate-200 dark:bg-slate-800" />
+            </div>
           </div>
         )}
 
@@ -102,10 +135,17 @@ const ChatWindowBody = ({ onPin }: ChatWindowBodyProps) => {
       </div>
 
       {/* Nút cuộn nhanh xuống đáy khung chat */}
-      {showScrollBtn && (
+      {(showScrollBtn || isJumped) && (
         <button
-          onClick={() => scrollToBottom("smooth")}
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 p-2 rounded-full bg-muted/60 backdrop-blur-sm text-muted-foreground hover:bg-muted/80 transition-all"
+          onClick={async () => {
+            if (isJumped && activeConversationId) {
+              await resetToLatestMessages(activeConversationId);
+              requestAnimationFrame(() => scrollToBottom("smooth"));
+            } else {
+              scrollToBottom("smooth");
+            }
+          }}
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 p-2 rounded-full bg-muted/60 backdrop-blur-sm text-muted-foreground hover:bg-muted/80 transition-all cursor-pointer"
           title="Cuộn xuống tin nhắn mới nhất"
         >
           <ArrowDown className="w-4 h-4" />

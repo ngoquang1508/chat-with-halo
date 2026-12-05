@@ -35,10 +35,10 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
       {/* Thẻ tin nhắn chính */}
       <div
         className={cn(
-          "relative p-3.5 transition-all shadow-xs",
+          "relative px-2.5 py-1.5 transition-all shadow-xs",
           isOwn
-            ? "bg-[#5865F2] text-white rounded-3xl rounded-br-xs shadow-indigo-500/10"
-            : "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-3xl rounded-bl-xs border border-slate-100 dark:border-slate-700/60 shadow-slate-200/50 dark:shadow-none",
+            ? "bg-[#5865F2] text-white rounded-sm rounded-br-xs shadow-indigo-500/10"
+            : "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-sm rounded-bl-xs border border-slate-100 dark:border-slate-700/60 shadow-slate-200/50 dark:shadow-none",
           message.isRecalled && "italic opacity-80",
         )}
       >
@@ -55,22 +55,23 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({
         )}
 
         {/* Khung trích dẫn tin nhắn đang trả lời */}
-        {message.replyTo && (
+        {message.replyTo && !message.isRecalled && (
           <button
             type="button"
             onClick={() => onScrollToMessage?.(message.replyTo!._id)}
             className={cn(
-              "w-full text-left px-3 py-1.5 mb-2 rounded-2xl border-l-4 transition-colors text-xs",
+              "block w-full min-w-0 max-w-full overflow-hidden text-left px-2 py-1.5 mb-2 rounded-xl transition-colors text-xs hover:opacity-80 cursor-pointer",
               isOwn
-                ? "bg-white/15 border-white text-white/90 hover:bg-white/20"
-                : "bg-indigo-50 dark:bg-slate-700/50 border-[#5865F2] text-slate-700 dark:text-slate-300 hover:bg-indigo-100/50",
+                ? "bg-white/15 text-white/90 hover:bg-white/20"
+                : "bg-indigo-50 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300 hover:bg-indigo-100/50",
             )}
           >
             <div className="flex items-center gap-1 font-semibold mb-0.5">
               <Reply className="size-3 shrink-0" />
               <span>Trả lời tin nhắn</span>
             </div>
-            <p className="truncate">
+
+            <p className="line-clamp-3 whitespace-pre-wrap break-words">
               {message.replyTo.isRecalled
                 ? "Tin nhắn đã bị thu hồi"
                 : message.replyTo.content}

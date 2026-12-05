@@ -77,7 +77,17 @@ export const FriendsStoriesRow: React.FC<FriendsStoriesRowProps> = () => {
       </div>
 
       {/* Friends list */}
-      <div className="flex items-center gap-4 py-1">
+      <div
+        onWheel={(e) => {
+          const container = e.currentTarget;
+
+          if (container.scrollWidth > container.clientWidth) {
+            e.preventDefault();
+            container.scrollLeft += e.deltaY;
+          }
+        }}
+        className="flex items-center gap-4 py-1 overflow-x-auto overflow-y-hidden scrollbar-none"
+      >
         {/* Current user */}
         <button
           type="button"
