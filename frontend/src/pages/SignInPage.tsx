@@ -1,32 +1,26 @@
 import { SigninForm } from "@/components/auth/signin-form";
+import authBackground from "@/assets/images/backgrounds/auth-background.webp";
 
 const SignInPage = () => {
   return (
-    <div className="min-h-screen w-full bg-[#000000] relative flex items-center justify-center overflow-hidden">
-      
-      {/* Nền chấm trắng (Dotted Grid) */}
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-black">
+
+      {/* Background image */}
       <div
-        className="absolute inset-0 z-0 pointer-events-none"
+        className="absolute inset-0 z-0 bg-cover bg-[position:85%_center] bg-no-repeat md:bg-center"
         style={{
-          background: "#000000",
-          backgroundImage: `
-            radial-gradient(circle, rgba(255, 255, 255, 0.15) 1px, transparent 1px)
-          `,
-          backgroundSize: "30px 30px",
-          backgroundPosition: "0 0",
+          backgroundImage: `url(${authBackground})`,
         }}
       />
 
-      {/* Lớp ánh sáng trắng mờ ở trung tâm để tạo chiều sâu */}
-      <div 
-        className="absolute inset-0 z-0 pointer-events-none"
-        style={{
-          background: "radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.03) 0%, transparent 70%)"
-        }}
-      />
+      {/* Overlay tối */}
+      <div className="absolute inset-0 z-0 bg-black/40" />
 
-      {/* Form đăng nhập */}
-      <div className="relative z-10 w-full max-w-sm md:max-w-4xl p-4">
+      {/* Ánh sáng mờ */}
+      <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_50%_50%,rgba(255,255,255,0.08),transparent_70%)]" />
+
+      {/* Signin Form */}
+      <div className="relative z-10 w-full max-w-[95vw] p-4 md:max-w-4xl">
         <SigninForm />
       </div>
 
