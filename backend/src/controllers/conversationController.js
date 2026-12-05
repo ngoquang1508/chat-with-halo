@@ -232,6 +232,102 @@ export const getMessages = async (req, res) => {
   }
 };
 
+export const getMessagesAround = async (req, res) => {
+  try {
+    const { conversationId, messageId } = req.params;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 4), 50);
+    const userId = req.user._id;
+
+    if (
+      !mongoose.Types.ObjectId.isValid(conversationId) ||
+      !mongoose.Types.ObjectId.isValid(messageId)
+    ) {
+      return res.status(400).json({
+        message: "conversationId hoặc messageId không hợp lệ",
+      });
+    }
+
+    const baseFilter = {
+      conversationId,
+      deletedFor: { $ne: userId },
+    };
+
+    const target = await Message.findOne({
+      _id: messageId,
+      ...baseFilter,
+    })
+      .select("+isRecalled +recalledAt +deletedFor")
+      .populate({
+        path: "replyTo",
+        select: "content senderId isRecalled",
+      })
+      .lean();
+
+    if (!target) {
+      return res.status(404).json({
+        message: "Tin nhắn không tồn tại hoặc đã bị xóa",
+      });
+    }
+
+    const beforeLimit = Math.floor(limit / 2);
+    const afterLimit = limit - beforeLimit;
+
+    const [beforeRaw, afterRaw] = await Promise.all([
+      Message.find({
+        ...baseFilter,
+        createdAt: { $lt: target.createdAt },
+      })
+        .select("+isRecalled +recalledAt +deletedFor")
+        .sort({ createdAt: -1 })
+        .limit(beforeLimit + 1)
+        .populate({
+          path: "replyTo",
+          select: "content senderId isRecalled",
+        })
+        .lean(),
+      Message.find({
+        ...baseFilter,
+        createdAt: { $gt: target.createdAt },
+      })
+        .select("+isRecalled +recalledAt +deletedFor")
+        .sort({ createdAt: 1 })
+        .limit(afterLimit + 1)
+        .populate({
+          path: "replyTo",
+          select: "content senderId isRecalled",
+        })
+        .lean(),
+    ]);
+
+    let nextCursor = null;
+    if (beforeRaw.length > beforeLimit) {
+      const oldestReturned = beforeRaw[beforeLimit - 1];
+      nextCursor = oldestReturned?.createdAt
+        ? new Date(oldestReturned.createdAt).toISOString()
+        : null;
+      beforeRaw.pop();
+    }
+
+    let hasMoreAfter = false;
+    if (afterRaw.length > afterLimit) {
+      hasMoreAfter = true;
+      afterRaw.pop();
+    }
+
+    beforeRaw.reverse();
+    const messages = [...beforeRaw, target, ...afterRaw];
+
+    return res.status(200).json({
+      messages,
+      nextCursor,
+      hasMoreAfter,
+    });
+  } catch (error) {
+    console.error("Lỗi khi gọi getMessagesAround: ", error);
+    return res.status(500).json({ message: "Lỗi hệ thống" });
+  }
+};
+
 export const getUserConversationsForSocketIO = async (userId) => {
   try {
     const conversations = await Conversation.find(

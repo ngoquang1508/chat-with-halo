@@ -23,14 +23,22 @@ export const searchUserByUsername = async (req, res) => {
       return res.status(400).json({ message: "Cần cung cấp username trong query." });
     }
 
-    const user = await User.findOne({
-      username: username,
-      _id: {$ne: req.user._id}
-     }).select(
-      "_id displayName username avatarUrl"
-    );
+    const trimmed = username.trim();
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, "i");
 
-    return res.status(200).json({ user });
+    const users = await User.find({
+      _id: { $ne: req.user._id },
+      $or: [{ username: regex }, { displayName: regex }],
+    })
+      .select("_id displayName username avatarUrl bio")
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      users,
+      user: users[0] ?? null,
+    });
   } catch (error) {
     console.error("Lỗi xảy ra khi searchUserByUsername", error);
     return res.status(500).json({ message: "Lỗi hệ thống" });

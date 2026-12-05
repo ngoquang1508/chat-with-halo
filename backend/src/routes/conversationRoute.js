@@ -4,6 +4,7 @@ import {
   getConversations,
   getConversationById,
   getMessages,
+  getMessagesAround,
   markAsSeen,
   hideConversation,
   leaveConversation,
@@ -18,6 +19,7 @@ router.post("/", checkFriendship, createConversation);
 router.get("/", getConversations);
 router.get("/:conversationId", getConversationById);
 router.get("/:conversationId/messages", getMessages);
+router.get("/:conversationId/messages/around/:messageId", getMessagesAround);
 router.patch("/:conversationId/seen", markAsSeen);
 router.patch("/:conversationId/hide", hideConversation);
 router.patch("/:conversationId/leave", leaveConversation);
