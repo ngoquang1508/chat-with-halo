@@ -47,7 +47,16 @@ function App() {
 
   return (
     <>
-      <Toaster richColors />
+      <Toaster
+        position="top-right"
+        richColors
+        duration={5000}
+        expand={false}
+        visibleToasts={3}
+        gap={10}
+        offset={20}
+        mobileOffset={12}
+      />
       <BrowserRouter>
         <Routes>
           {/* public routes */}
