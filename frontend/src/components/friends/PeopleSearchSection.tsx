@@ -311,8 +311,6 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
                       (request.status ?? "pending") === "pending",
                   );
 
-                const isSending = sendingRemoteId === userId;
-
                 return (
                   <div
                     key={userId}
