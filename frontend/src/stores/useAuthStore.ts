@@ -32,11 +32,10 @@ export const useAuthStore = create<AuthState>()(
           await authService.signUp(username, password, email, firstName, lastName);
 
           toast.success(
-            "Đăng ký thành công! Bạn sẽ được chuyển sang trang đăng nhập."
+            "Đăng ký thành công! Hãy đăng nhập để bắt đầu."
           );
-        } catch (error) {
-          console.error(error);
-          toast.error("Đăng ký không thành công");
+        } catch (error: unknown) {
+          throw error;
         } finally {
           set({ loading: false });
         }
@@ -46,16 +45,15 @@ export const useAuthStore = create<AuthState>()(
           get().clearState();
           set({ loading: true });
 
-          const { accessToken } = await authService.signIn(username, password);
+          const { accessToken, displayName } = await authService.signIn(username, password);
           get().setAccessToken(accessToken);
 
           await get().fetchMe();
           useChatStore.getState().fetchConversations();
 
-          toast.success("Chào mừng bạn quay lại với Halo");
-        } catch (error) {
-          console.error(error);
-          toast.error("Đăng nhập không thành công!");
+          toast.success(`Chào mừng ${displayName} quay lại với Halo`);
+        } catch (error: unknown) {
+          throw error;
         } finally {
           set({ loading: false });
         }

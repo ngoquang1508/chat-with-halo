@@ -1,10 +1,19 @@
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, UserRound, Mail, LockKeyhole, Loader2 } from "lucide-react";
+import axios from "axios";
+import { toast } from "sonner";
+import {
+  Eye,
+  EyeOff,
+  UserRound,
+  Mail,
+  LockKeyhole,
+  Loader2,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -13,11 +22,20 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { FloatingInput } from "@/components/common/FloatingInput";
 
 const signUpSchema = z.object({
-  firstname: z.string().min(1, "Tên bắt buộc phải có"),
-  lastname: z.string().min(1, "Họ bắt buộc phải có"),
-  username: z.string().min(3, "Tên đăng nhập tối thiểu 3 ký tự"),
-  email: z.string().email("Email không hợp lệ"),
-  password: z.string().min(6, "Mật khẩu tối thiểu 6 ký tự"),
+  firstname: z.string().min(1, "Tên không được để trống"),
+  lastname: z.string().min(1, "Họ không được để trống"),
+  username: z
+    .string()
+    .min(1, "Tên đăng nhập không được để trống")
+    .min(3, "Tên đăng nhập phải có ít nhất 3 ký tự"),
+  email: z
+    .string()
+    .min(1, "Email không được để trống")
+    .email("Email không hợp lệ"),
+  password: z
+    .string()
+    .min(1, "Mật khẩu không được để trống")
+    .min(6, "Mật khẩu phải có ít nhất 6 ký tự"),
 });
 
 type SignUpFormValues = z.infer<typeof signUpSchema>;
@@ -33,11 +51,11 @@ export const SignupForm: React.FC<SignupFormProps> = ({
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [progress, setProgress] = useState(0);
 
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<SignUpFormValues>({
     resolver: zodResolver(signUpSchema),
@@ -50,22 +68,8 @@ export const SignupForm: React.FC<SignupFormProps> = ({
     },
   });
 
-  useEffect(() => {
-    if (!isSubmitting) return;
-
-    const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 94) return prev;
-        return Math.min(prev + Math.random() * 8, 94);
-      });
-    }, 200);
-
-    return () => clearInterval(interval);
-  }, [isSubmitting]);
-
   const onSubmit = async (data: SignUpFormValues) => {
     setIsSubmitting(true);
-    setProgress(0);
 
     try {
       await Promise.all([
@@ -79,11 +83,25 @@ export const SignupForm: React.FC<SignupFormProps> = ({
         new Promise((resolve) => setTimeout(resolve, 1500)),
       ]);
 
-      setProgress(100);
-
       setTimeout(() => {
         navigate("/signin");
       }, 600);
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error)) {
+        const statusCode = error.response?.status;
+        const message = error.response?.data?.message;
+        if (statusCode === 409) {
+          setError("username", {
+            type: "server",
+            message: message || "Tên đăng nhập đã tồn tại",
+          });
+          toast.error(message || "Đăng ký không thành công");
+          return;
+        }
+        toast.error(message || "Đăng ký không thành công");
+      } else {
+        toast.error("Đã xảy ra lỗi, vui lòng thử lại");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -91,10 +109,7 @@ export const SignupForm: React.FC<SignupFormProps> = ({
 
   return (
     <div
-      className={cn(
-        "flex w-full justify-center",
-        className,
-      )}
+      className={cn("flex w-full justify-center", className)}
       {...props}
     >
       <Card
@@ -113,7 +128,6 @@ export const SignupForm: React.FC<SignupFormProps> = ({
         <CardContent className="p-6 sm:p-8">
           {/* Header */}
           <div className="mb-7 flex flex-col items-center text-center">
-
             <h1 className="mt-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
               Tạo tài khoản
             </h1>
@@ -208,7 +222,11 @@ export const SignupForm: React.FC<SignupFormProps> = ({
                 "disabled:cursor-not-allowed disabled:opacity-60",
               )}
             >
-              {isSubmitting ? <Loader2 className="size-3 animate-spin" /> : "Tạo tài khoản"}
+              {isSubmitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                "Tạo tài khoản"
+              )}
             </Button>
           </form>
 

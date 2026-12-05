@@ -4,6 +4,8 @@ import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import axios from "axios";
+import { toast } from "sonner";
 import {
   Eye,
   EyeOff,
@@ -19,8 +21,15 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { FloatingInput } from "@/components/common/FloatingInput";
 
 const signInSchema = z.object({
-  username: z.string().min(3, "Tên đăng nhập ít nhất 3 kí tự"),
-  password: z.string().min(6, "Mật khẩu ít nhất 6 kí tự"),
+  username: z
+    .string()
+    .min(1, "Tên đăng nhập không được để trống")
+    .min(3, "Tên đăng nhập phải có ít nhất 3 ký tự"),
+
+  password: z
+    .string()
+    .min(1, "Mật khẩu không được để trống")
+    .min(6, "Mật khẩu phải có ít nhất 6 ký tự"),
 });
 
 type SignInFormValues = z.infer<typeof signInSchema>;
@@ -43,16 +52,29 @@ export function SigninForm({
   });
 
   const onSubmit = async (data: SignInFormValues) => {
-    await signIn(data.username, data.password);
-    navigate("/");
+    try {
+      await signIn(data.username, data.password);
+      navigate("/");
+    } catch (error: unknown) {
+      if (axios.isAxiosError(error)) {
+        const statusCode = error.response?.status;
+        const message = error.response?.data?.message;
+
+        if (statusCode === 401) {
+          toast.error(message || "Tên đăng nhập hoặc mật khẩu không chính xác");
+          return;
+        }
+
+        toast.error(message || "Đăng nhập không thành công");
+      } else {
+        toast.error("Đã xảy ra lỗi, vui lòng thử lại");
+      }
+    }
   };
 
   return (
     <div
-      className={cn(
-        "flex w-full justify-center",
-        className,
-      )}
+      className={cn("flex w-full justify-center", className)}
       {...props}
     >
       <Card
@@ -146,7 +168,11 @@ export function SigninForm({
                 "sm:h-12 sm:text-base",
               )}
             >
-              {isSubmitting ? <Loader2 className="size-3 animate-spin" /> : "Đăng nhập"}
+              {isSubmitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                "Đăng nhập"
+              )}
             </Button>
 
             {/* Register */}
