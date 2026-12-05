@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, UserRound, Mail, LockKeyhole } from "lucide-react";
+import { Eye, EyeOff, UserRound, Mail, LockKeyhole, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -196,22 +196,6 @@ export const SignupForm: React.FC<SignupFormProps> = ({
               </button>
             </div>
 
-            {/* Progress */}
-            {isSubmitting && (
-              <div className="space-y-2">
-                <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full bg-blue-600 transition-all duration-200"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-
-                <p className="text-center text-xs text-slate-500">
-                  Đang tạo tài khoản... {Math.round(progress)}%
-                </p>
-              </div>
-            )}
-
             {/* Submit */}
             <Button
               type="submit"
@@ -224,7 +208,7 @@ export const SignupForm: React.FC<SignupFormProps> = ({
                 "disabled:cursor-not-allowed disabled:opacity-60",
               )}
             >
-              {isSubmitting ? "Đang đăng ký..." : "Tạo tài khoản"}
+              {isSubmitting ? <Loader2 className="size-3 animate-spin" /> : "Tạo tài khoản"}
             </Button>
           </form>
 

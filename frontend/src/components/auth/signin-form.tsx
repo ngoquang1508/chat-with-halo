@@ -9,6 +9,7 @@ import {
   EyeOff,
   UserRound,
   LockKeyhole,
+  Loader2,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -145,7 +146,7 @@ export function SigninForm({
                 "sm:h-12 sm:text-base",
               )}
             >
-              {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}
+              {isSubmitting ? <Loader2 className="size-3 animate-spin" /> : "Đăng nhập"}
             </Button>
 
             {/* Register */}
