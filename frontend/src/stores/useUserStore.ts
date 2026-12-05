@@ -19,6 +19,7 @@ export const useUserStore = create<UserState>(() => ({
 
         useChatStore.getState().fetchConversations();
       }
+      toast.success("Upload avatar thành công!");
     } catch (error) {
       console.error("Lỗi khi updateAvatarUrl", error);
       toast.error("Upload avatar không thành công!");

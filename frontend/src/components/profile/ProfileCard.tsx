@@ -23,12 +23,12 @@ const ProfileCard = ({ user }: ProfileCardProps) => {
     <Card className="relative isolate overflow-hidden border-0 p-0 shadow-sm">
       {/* Background image */}
       <div
-        className="absolute inset-0 -z-10 bg-cover bg-center"
+        className="absolute inset-0 -z-10 bg-cover bg-[position:center_95%]"
         style={{ backgroundImage: `url(${profileBg})` }}
       />
 
       {/* Overlay */}
-      <div className="absolute inset-0 -z-10 bg-white/75 dark:bg-slate-950/75" />
+      <div className="absolute inset-0 -z-10 bg-white/5 dark:bg-slate-950/5" />
 
       {/* Content */}
       <CardContent className="relative z-10 flex flex-col items-center gap-4 p-6 sm:flex-row sm:gap-6 sm:p-7">
@@ -37,7 +37,7 @@ const ProfileCard = ({ user }: ProfileCardProps) => {
             type="profile"
             name={user.displayName}
             avatarUrl={user.avatarUrl ?? undefined}
-            className="ring-1 ring-white/90 shadow-lg sm:rounded-xs"
+            className="ring-1 ring-white/90 shadow-lg"
           />
 
           <AvatarUploader />
@@ -49,7 +49,7 @@ const ProfileCard = ({ user }: ProfileCardProps) => {
             {user.displayName}
           </h1>
 
-          <p className="mx-auto max-w-lg text-xs opacity-75 line-clamp-2 sm:mx-0">
+          <p className="mx-auto max-w-lg text-xs line-clamp-2 sm:mx-0">
             "{bio}"
           </p>
 
