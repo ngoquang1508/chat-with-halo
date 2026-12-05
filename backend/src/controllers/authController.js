@@ -22,7 +22,7 @@ export const signUp = async (req, res) => {
     const duplicate = await User.findOne({ username });
 
     if (duplicate) {
-      return res.status(409).json({ message: "username đã tồn tại" });
+      return res.status(409).json({ message: "Tên đăng nhập đã tồn tại" });
     }
 
     // mã hoá password
@@ -50,7 +50,7 @@ export const signIn = async (req, res) => {
     const { username, password } = req.body;
 
     if (!username || !password) {
-      return res.status(400).json({ message: "Thiếu username hoặc password." });
+      return res.status(400).json({ message: "Tên đăng nhập và mật khẩu không được để trống." });
     }
 
     // lấy hashedPassword trong db để so với password input
@@ -59,7 +59,7 @@ export const signIn = async (req, res) => {
     if (!user) {
       return res
         .status(401)
-        .json({ message: "username hoặc password không chính xác" });
+        .json({ message: "Tên đăng nhập hoặc mật khẩu không chính xác" });
     }
 
     // kiểm tra password
@@ -68,7 +68,7 @@ export const signIn = async (req, res) => {
     if (!passwordCorrect) {
       return res
         .status(401)
-        .json({ message: "username hoặc password không chính xác" });
+        .json({ message: "Tên đăng nhập hoặc mật khẩu không chính xác" });
     }
 
     // nếu khớp, tạo accessToken với JWT
@@ -100,7 +100,7 @@ export const signIn = async (req, res) => {
     // trả access token về trong res
     return res
       .status(200)
-      .json({ message: `User ${user.displayName} đã logged in!`, accessToken });
+      .json({ message: "Đăng nhập thành công", displayName: user.displayName, accessToken });
   } catch (error) {
     console.error("Lỗi khi gọi signIn", error);
     return res.status(500).json({ message: "Lỗi hệ thống" });
