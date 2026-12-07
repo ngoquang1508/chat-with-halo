@@ -1,30 +1,49 @@
 // Serializes conversation operations in this Node process only.
-const queues = new Map();
-export async function withConversationLock(id, fn) {
-  const key = String(id).toLowerCase();
-  const previous = queues.get(key) || Promise.resolve();
-  let release;
-  const current = new Promise(resolve => { release = resolve; });
-  queues.set(key, current);
-  await previous;
-  try { return await fn(); }
-  finally { release(); if (queues.get(key) === current) queues.delete(key); }
+const conversationQueues = new Map();
+
+export async function withConversationLock(conversationId, operation) {
+  const lockKey = String(conversationId).toLowerCase();
+  const previousOperation = conversationQueues.get(lockKey) || Promise.resolve();
+  let releaseLock;
+  const currentOperation = new Promise(resolve => {
+    releaseLock = resolve;
+  });
+
+  conversationQueues.set(lockKey, currentOperation);
+  await previousOperation;
+
+  try {
+    return await operation();
+  } finally {
+    releaseLock();
+    if (conversationQueues.get(lockKey) === currentOperation) {
+      conversationQueues.delete(lockKey);
+    }
+  }
 }
-export function lockRoute(resolveId, ...handlers) {
+
+export function lockRoute(resolveConversationId, ...handlers) {
   return async (req, res, next) => {
-    const run = async index => {
+    const runHandler = async index => {
       if (index === handlers.length) return;
-      let continuation;
+
+      let nextHandler;
       await handlers[index](req, res, error => {
-        continuation = error ? Promise.reject(error) : run(index + 1);
-        return continuation;
+        nextHandler = error ? Promise.reject(error) : runHandler(index + 1);
+        return nextHandler;
       });
-      if (continuation) await continuation;
+      if (nextHandler) await nextHandler;
     };
+
     try {
-      const id = await resolveId(req);
-      if (id) await withConversationLock(id, () => run(0));
-      else await run(0);
-    } catch (error) { next(error); }
+      const conversationId = await resolveConversationId(req);
+      if (conversationId) {
+        await withConversationLock(conversationId, () => runHandler(0));
+      } else {
+        await runHandler(0);
+      }
+    } catch (error) {
+      next(error);
+    }
   };
 }

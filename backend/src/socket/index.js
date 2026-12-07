@@ -2,7 +2,7 @@ import { Server } from "socket.io";
 import http from "http";
 import express from "express";
 import { socketAuthMiddleware } from "../middlewares/socketMiddleware.js";
-import { getUserConversationsForSocketIO } from "../controllers/conversationController.js";
+import { getUserConversationsForSocketIO } from "./conversationQuery.js";
 import Conversation from "../models/Conversation.js";
 import { withConversationLock } from "../utils/conversationLock.js";
 

@@ -1,71 +1,23 @@
-import { io } from "../socket/index.js";
-import Friend from "../models/Friend.js";
-import User from "../models/User.js";
-import FriendRequest from "../models/FriendRequest.js";
+import * as friendService from "../services/friendService.js";
+import * as friendEvents from "../socket/friendEvents.js";
 
 export const sendFriendRequest = async (req, res) => {
   try {
     const { to, message } = req.body;
-    const from = req.user._id;
-
-    if (from.toString() === to.toString()) {
-      return res
-        .status(400)
-        .json({ message: "Không thể gửi lời mời kết bạn cho chính mình" });
+    const result = await friendService.sendFriendRequest(req.user._id, to, message, friendEvents);
+    if (result.error === "self") {
+      return res.status(400).json({ message: "Không thể gửi lời mời kết bạn cho chính mình" });
     }
-
-    const userExists = await User.exists({ _id: to });
-    if (!userExists) {
+    if (result.error === "userNotFound") {
       return res.status(404).json({ message: "Người dùng không tồn tại" });
     }
-
-    let userA = from.toString();
-    let userB = to.toString();
-    if (userA > userB) [userA, userB] = [userB, userA];
-
-    const [alreadyFriends, existingRequest] = await Promise.all([
-      Friend.findOne({ userA, userB }),
-      FriendRequest.findOne({
-        $or: [
-          { from, to },
-          { from: to, to: from },
-        ],
-        status: "pending",
-      }),
-    ]);
-
-    if (alreadyFriends) {
+    if (result.error === "alreadyFriends") {
       return res.status(400).json({ message: "Hai người đã là bạn bè" });
     }
-
-    if (existingRequest) {
-      return res
-        .status(400)
-        .json({ message: "Đã có lời mời kết bạn đang chờ" });
+    if (result.error === "existingRequest") {
+      return res.status(400).json({ message: "Đã có lời mời kết bạn đang chờ" });
     }
-
-    // Upsert thay vì create — tránh lỗi duplicate key
-    const request = await FriendRequest.findOneAndUpdate(
-      { from, to },
-      { from, to, message, status: "pending" },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
-    );
-
-    const fromUser = await User.findById(from)
-      .select("_id displayName avatarUrl username")
-      .lean();
-
-    io.to(to.toString()).emit("friend-request:received", {
-      _id: request._id,
-      from: fromUser,
-      to,
-      message: request.message,
-      createdAt: request.createdAt,
-    });
-
-    return res
-      .status(201)
-      .json({ message: "Gửi lời mời kết bạn thành công", request });
+    return res.status(201).json({ message: "Gửi lời mời kết bạn thành công", request: result.request });
   } catch (error) {
     console.error("Lỗi khi gửi yêu cầu kết bạn", error);
     return res.status(500).json({ message: "Lỗi hệ thống" });
@@ -76,46 +28,14 @@ export const acceptFriendRequest = async (req, res) => {
   try {
     const { requestId } = req.params;
     const userId = req.user._id;
-
-    const request = await FriendRequest.findById(requestId);
-
-    if (!request) {
-      return res
-        .status(404)
-        .json({ message: "Không tìm thấy lời mời kết bạn" });
+    const result = await friendService.acceptFriendRequest(requestId, userId, req.user, friendEvents);
+    if (result.error === "notFound") {
+      return res.status(404).json({ message: "Không tìm thấy lời mời kết bạn" });
     }
-
-    if (request.to.toString() !== userId.toString()) {
-      return res
-        .status(403)
-        .json({ message: "Bạn không có quyền chấp nhận lời mời này" });
+    if (result.error === "forbidden") {
+      return res.status(403).json({ message: "Bạn không có quyền chấp nhận lời mời này" });
     }
-
-    await Friend.create({
-      userA: request.from,
-      userB: request.to,
-    });
-
-    // Cập nhật status thay vì xóa — giữ lịch sử
-    await FriendRequest.findByIdAndUpdate(requestId, { status: "accepted" });
-
-    const from = await User.findById(request.from)
-      .select("_id displayName avatarUrl")
-      .lean();
-
-    io.to(request.from.toString()).emit("friend-request:accepted", {
-      displayName: req.user.displayName,
-      avatarUrl: req.user.avatarUrl,
-    });
-
-    return res.status(200).json({
-      message: "Chấp nhận lời mời kết bạn thành công",
-      newFriend: {
-        _id: from?._id,
-        displayName: from?.displayName,
-        avatarUrl: from?.avatarUrl,
-      },
-    });
+    return res.status(200).json({ message: "Chấp nhận lời mời kết bạn thành công", newFriend: result.newFriend });
   } catch (error) {
     console.error("Lỗi khi chấp nhận lời mời kết bạn", error);
     return res.status(500).json({ message: "Lỗi hệ thống" });
@@ -124,26 +44,13 @@ export const acceptFriendRequest = async (req, res) => {
 
 export const declineFriendRequest = async (req, res) => {
   try {
-    const { requestId } = req.params;
-    const userId = req.user._id;
-
-    const request = await FriendRequest.findById(requestId);
-
-    if (!request) {
-      return res
-        .status(404)
-        .json({ message: "Không tìm thấy lời mời kết bạn" });
+    const result = await friendService.declineFriendRequest(req.params.requestId, req.user._id);
+    if (result.error === "notFound") {
+      return res.status(404).json({ message: "Không tìm thấy lời mời kết bạn" });
     }
-
-    if (request.to.toString() !== userId.toString()) {
-      return res
-        .status(403)
-        .json({ message: "Bạn không có quyền từ chối lời mời này" });
+    if (result.error === "forbidden") {
+      return res.status(403).json({ message: "Bạn không có quyền từ chối lời mời này" });
     }
-
-    // Cập nhật status thay vì xóa — giữ lịch sử
-    await FriendRequest.findByIdAndUpdate(requestId, { status: "declined" });
-
     return res.status(200).json({ message: "Đã từ chối lời mời kết bạn" });
   } catch (error) {
     console.error("Lỗi khi từ chối lời mời kết bạn", error);
@@ -153,23 +60,7 @@ export const declineFriendRequest = async (req, res) => {
 
 export const getAllFriends = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    const friendships = await Friend.find({
-      $or: [{ userA: userId }, { userB: userId }],
-    })
-      .populate("userA", "_id displayName avatarUrl username")
-      .populate("userB", "_id displayName avatarUrl username")
-      .lean();
-
-    if (!friendships.length) {
-      return res.status(200).json({ friends: [] });
-    }
-
-    const friends = friendships.map((f) =>
-      f.userA._id.toString() === userId.toString() ? f.userB : f.userA,
-    );
-
+    const friends = await friendService.getAllFriends(req.user._id);
     return res.status(200).json({ friends });
   } catch (error) {
     console.error("Lỗi khi lấy danh sách bạn bè", error);
@@ -179,15 +70,7 @@ export const getAllFriends = async (req, res) => {
 
 export const getFriendRequests = async (req, res) => {
   try {
-    const userId = req.user._id;
-
-    const populateFields = "_id username displayName avatarUrl";
-
-    const [sent, received] = await Promise.all([
-      FriendRequest.find({ from: userId }).populate("to", populateFields),
-      FriendRequest.find({ to: userId }).populate("from", populateFields),
-    ]);
-
+    const { sent, received } = await friendService.getFriendRequests(req.user._id);
     res.status(200).json({ sent, received });
   } catch (error) {
     console.error("Lỗi khi lấy danh sách yêu cầu kết bạn", error);
@@ -195,16 +78,9 @@ export const getFriendRequests = async (req, res) => {
   }
 };
 
-/**
- * Đếm số lời mời kết bạn đang chờ (pending) — endpoint nhẹ dùng cho badge
- * Không cần populate, chỉ countDocuments nên rất nhanh
- */
 export const getPendingRequestCount = async (req, res) => {
   try {
-    const count = await FriendRequest.countDocuments({
-      to: req.user._id,
-      status: "pending",
-    });
+    const count = await friendService.getPendingRequestCount(req.user._id);
     return res.status(200).json({ count });
   } catch (error) {
     console.error("Lỗi khi đếm lời mời kết bạn đang chờ", error);
