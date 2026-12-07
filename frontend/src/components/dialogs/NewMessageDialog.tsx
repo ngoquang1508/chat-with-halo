@@ -37,45 +37,55 @@ const NewMessageDialog = ({ onClose }: Props) => {
     loading,
   } = useChatStore();
 
+  // States
   const [search, setSearch] = useState("");
   const [isGroupMode, setIsGroupMode] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<Friend[]>([]);
   const [isCreating, setIsCreating] = useState(false);
 
+  const isBusy = isCreating || loading;
+  const keyword = search.trim().toLowerCase();
+
+  // Fetch friends
   useEffect(() => {
     if (friends.length === 0) {
       getFriends();
     }
   }, [friends.length, getFriends]);
 
-  // Tìm kiếm bạn bè
+  // Filter friends
   const filteredFriends = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
+    if (!keyword) return friends;
 
-    return friends.filter((friend) => {
-      if (!keyword) return true;
+    return friends.filter(
+      ({ displayName, username }) =>
+        displayName.toLowerCase().includes(keyword) ||
+        username.toLowerCase().includes(keyword),
+    );
+  }, [friends, keyword]);
+
+  // Filter groups
+  const filteredGroups = useMemo(() => {
+    return conversations.filter((conversation) => {
+      if (conversation.type !== "group") return false;
 
       return (
-        friend.displayName.toLowerCase().includes(keyword) ||
-        friend.username.toLowerCase().includes(keyword)
+        !keyword ||
+        conversation.group?.name?.toLowerCase().includes(keyword)
       );
     });
-  }, [friends, search]);
+  }, [conversations, keyword]);
 
-  // Tìm kiếm nhóm
-  const filteredGroups = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
+  // Reset group form
+  const resetGroupForm = () => {
+    setIsGroupMode(false);
+    setGroupName("");
+    setSelectedUsers([]);
+    setSearch("");
+  };
 
-    return conversations.filter((convo) => {
-      if (convo.type !== "group") return false;
-      if (!keyword) return true;
-
-      return convo.group?.name?.toLowerCase().includes(keyword);
-    });
-  }, [conversations, search]);
-
-  // Chuyển chế độ tạo nhóm
+  // Toggle group mode
   const handleToggleGroupMode = () => {
     setIsGroupMode(true);
     setSearch("");
@@ -83,44 +93,30 @@ const NewMessageDialog = ({ onClose }: Props) => {
     setSelectedUsers([]);
   };
 
-  // Hủy tạo nhóm
-  const handleCancelGroup = () => {
-    setIsGroupMode(false);
-    setSearch("");
-    setGroupName("");
-    setSelectedUsers([]);
-  };
-
-  // Chọn / bỏ chọn bạn bè
+  // Toggle selected friend
   const handleToggleFriend = (friend: Friend) => {
-    setSelectedUsers((prev) => {
-      const isSelected = prev.some((user) => user._id === friend._id);
-
-      if (isSelected) {
-        return prev.filter((user) => user._id !== friend._id);
-      }
-
-      return [...prev, friend];
-    });
+    setSelectedUsers((prev) =>
+      prev.some((user) => user._id === friend._id)
+        ? prev.filter((user) => user._id !== friend._id)
+        : [...prev, friend],
+    );
   };
 
-  // Mở cuộc trò chuyện riêng
+  // Open direct conversation
   const handleOpenConversation = async (friendId: string) => {
-    if (isCreating) return;
+    if (isCreating || loading) return;
 
     try {
       setIsCreating(true);
 
-      await createConversation("direct", "", [friendId]);
+      const conversation = await createConversation(
+        "direct",
+        "",
+        [friendId],
+      );
 
-      const conversationId =
-        useChatStore.getState().activeConversationId;
+      await fetchMessages(conversation._id);
 
-      if (!conversationId) {
-        throw new Error("Không tìm thấy cuộc trò chuyện");
-      }
-
-      await fetchMessages(conversationId);
       onClose();
     } catch (error) {
       console.error("Lỗi khi mở cuộc trò chuyện:", error);
@@ -130,9 +126,9 @@ const NewMessageDialog = ({ onClose }: Props) => {
     }
   };
 
-  // Mở nhóm có sẵn
+  // Open existing group
   const handleOpenGroup = async (conversationId: string) => {
-    if (isCreating) return;
+    if (isBusy) return;
 
     try {
       setIsCreating(true);
@@ -142,18 +138,19 @@ const NewMessageDialog = ({ onClose }: Props) => {
 
       onClose();
     } catch (error) {
-      console.error("Lỗi khi mở nhóm:", error);
       toast.error("Không thể mở nhóm chat. Vui lòng thử lại!");
     } finally {
       setIsCreating(false);
     }
   };
 
-  // Tạo nhóm
+  // Create group
   const handleCreateGroup = async () => {
-    if (isCreating || loading) return;
+    if (isBusy) return;
 
-    if (!groupName.trim()) {
+    const trimmedName = groupName.trim();
+
+    if (!trimmedName) {
       toast.warning("Vui lòng nhập tên nhóm");
       return;
     }
@@ -168,17 +165,13 @@ const NewMessageDialog = ({ onClose }: Props) => {
 
       await createConversation(
         "group",
-        groupName.trim(),
-        selectedUsers.map((user) => user._id),
+        trimmedName,
+        selectedUsers.map(({ _id }) => _id),
       );
 
-      setSearch("");
-      setGroupName("");
-      setSelectedUsers([]);
-      setIsGroupMode(false);
+      resetGroupForm();
       onClose();
     } catch (error) {
-      console.error("Lỗi khi tạo nhóm:", error);
       toast.error("Không thể tạo nhóm. Vui lòng thử lại!");
     } finally {
       setIsCreating(false);
@@ -219,12 +212,12 @@ const NewMessageDialog = ({ onClose }: Props) => {
           />
         </div>
 
-        {/* Action tạo nhóm */}
+        {/* Create group action */}
         {!isGroupMode ? (
           <button
             type="button"
             onClick={handleToggleGroupMode}
-            className="w-full bg-white/5 py-2 px-4 rounded-sm flex justify-between shrink-0 items-center gap-2 text-sm font-medium text-primary hover:opacity-80 transition-opacity cursor-pointer"
+            className="flex w-full shrink-0 items-center justify-between gap-2 rounded-sm bg-white/5 px-4 py-2 text-sm font-medium text-primary transition-opacity hover:opacity-80"
           >
             <span className="flex items-center gap-3">
               <Users className="size-4" />
@@ -235,7 +228,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
           </button>
         ) : (
           <>
-            {/* Row tạo nhóm */}
+            {/* Group name and actions */}
             <div className="flex shrink-0 items-center gap-2">
               <Input
                 value={groupName}
@@ -248,12 +241,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
               <Button
                 type="button"
                 size="sm"
-                disabled={
-                  isCreating ||
-                  loading ||
-                  !groupName.trim() ||
-                  selectedUsers.length === 0
-                }
+                disabled={isBusy || !groupName.trim() || selectedUsers.length === 0}
                 onClick={handleCreateGroup}
                 className="h-9 shrink-0 text-white hover:opacity-90"
               >
@@ -268,8 +256,8 @@ const NewMessageDialog = ({ onClose }: Props) => {
                 type="button"
                 variant="link"
                 size="icon"
-                onClick={handleCancelGroup}
-                disabled={isCreating}
+                onClick={resetGroupForm}
+                disabled={isBusy}
                 className="size-9 shrink-0"
                 aria-label="Hủy tạo nhóm"
               >
@@ -277,8 +265,8 @@ const NewMessageDialog = ({ onClose }: Props) => {
               </Button>
             </div>
 
-            {/* Danh sách thành viên đã chọn */}
-            <div className="flex min-w-0 min-h-8 shrink-0 items-center gap-2">
+            {/* Selected members */}
+            <div className="flex min-h-8 min-w-0 shrink-0 items-center gap-2">
               <span className="shrink-0 text-xs text-muted-foreground">
                 Thành viên:
               </span>
@@ -286,11 +274,13 @@ const NewMessageDialog = ({ onClose }: Props) => {
               <div
                 onWheel={(e) => {
                   const container = e.currentTarget;
+
                   if (container.scrollWidth > container.clientWidth) {
                     container.scrollLeft += e.deltaY;
                   }
                 }}
-                className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overflow-y-hidden pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overflow-y-hidden pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
                 {selectedUsers.map((user) => (
                   <div
                     key={user._id}
@@ -311,6 +301,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
                       type="button"
                       onClick={() => handleToggleFriend(user)}
                       className="rounded-full p-0.5 hover:bg-background"
+                      aria-label={`Xóa ${user.displayName} khỏi nhóm`}
                     >
                       <X className="size-3" />
                     </button>
@@ -321,24 +312,24 @@ const NewMessageDialog = ({ onClose }: Props) => {
           </>
         )}
 
-        {/* Danh sách gợi ý / kết quả */}
+        {/* Suggestions and search results */}
         <div className="flex min-h-0 flex-1 flex-col space-y-1 overflow-hidden">
           <p className="shrink-0 text-sm font-semibold text-muted-foreground">
-            {search.trim() ? "Kết quả tìm kiếm" : "Gợi ý"}
+            {keyword ? "Kết quả tìm kiếm" : "Gợi ý"}
           </p>
 
-          <div className="min-h-0 mt-2 flex-1 overflow-y-auto overflow-x-hidden beautiful-scrollbar">
+          <div className="beautiful-scrollbar mt-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
             {/* Friends */}
             {filteredFriends.map((friend) => {
               const isSelected = selectedUsers.some(
-                (user) => user._id === friend._id,
+                ({ _id }) => _id === friend._id,
               );
 
               return (
                 <button
                   key={friend._id}
                   type="button"
-                  disabled={isCreating}
+                  disabled={isBusy}
                   onClick={() =>
                     isGroupMode
                       ? handleToggleFriend(friend)
@@ -377,14 +368,14 @@ const NewMessageDialog = ({ onClose }: Props) => {
               );
             })}
 
-            {/* Groups - chỉ hiển thị ngoài chế độ tạo nhóm */}
+            {/* Existing groups */}
             {!isGroupMode &&
-              filteredGroups.map((convo) => (
+              filteredGroups.map((conversation) => (
                 <button
-                  key={convo._id}
+                  key={conversation._id}
                   type="button"
-                  disabled={isCreating}
-                  onClick={() => handleOpenGroup(convo._id)}
+                  disabled={isBusy}
+                  onClick={() => handleOpenGroup(conversation._id)}
                   className="flex w-full items-center gap-3 rounded-sm p-2 text-left transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
@@ -393,7 +384,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {convo.group?.name || "Nhóm chưa có tên"}
+                      {conversation.group?.name || "Nhóm chưa có tên"}
                     </p>
 
                     <p className="text-xs text-muted-foreground">
