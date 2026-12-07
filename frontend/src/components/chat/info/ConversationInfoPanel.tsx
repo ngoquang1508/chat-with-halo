@@ -11,35 +11,65 @@ import {
   Ban,
   BadgeCheck,
   Palette,
-  ShieldCheck,
   ChevronRight,
   Users,
-  Image as ImageIcon,
+  LogOut,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
-import MuteDialog from "../../dialogs/MuteDialog";
+import MuteDialog from "@/components/dialogs/MuteDialog";
 import { isMuted } from "@/lib/notification";
+import UserAvatar from "@/components/common/UserAvatar";
+import { Button } from "@/components/ui/button";
+import { LeaveGroupConfirmDialog } from "@/components/dialogs/LeaveGroupConfirmDialog";
+import { chatService } from "@/services/chatService";
+import { useFriendStore } from "@/stores/useFriendStore";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 interface ConversationInfoPanelProps {
   conversation: Conversation;
   onClose: () => void;
 }
 
-/**
- * Cột Thông tin hội thoại bên phải (Right Info Panel - Cột thứ 4)
- * Thiết kế chuẩn theo phong cách Playful Pastel trong ảnh mẫu:
- * Profile card lớn, 3 nút thao tác nhanh (Thông báo, Ghim, Chặn),
- * Hình ảnh & tệp đã gửi, cài đặt chủ đề và mã hóa đầu cuối.
- */
 export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
   conversation,
   onClose,
 }) => {
   const { user } = useAuthStore();
-  const { pinnedMessages, muteConversation } = useChatStore();
+  const { pinnedMessages, muteConversation, leaveConversation, hideConversation } = useChatStore();
   const { onlineUsers } = useSocketStore();
   const [openMuteDialog, setOpenMuteDialog] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [kickTarget, setKickTarget] = useState<Participant | null>(null);
+  const [disbandOpen, setDisbandOpen] = useState(false);
+  const [name, setName] = useState(conversation.group?.name ?? "");
+  const { friends, getFriends } = useFriendStore();
+  const isOwner = conversation.group?.createdBy === user?._id;
+  const availableFriends = friends.filter((friend) => !conversation.participants.some((p) => p._id === friend._id));
+
+  const runGroupAction = async (action: () => Promise<void>, success: string, refresh = true) => {
+    setBusy(true);
+    try {
+      await action();
+      if (refresh) {
+        await useChatStore.getState().fetchConversationById(conversation._id).catch(() => {
+          toast.error("Không thể cập nhật thông tin nhóm. Vui lòng tải lại.");
+        });
+      }
+      toast.success(success);
+      return true;
+    } catch (error) {
+      console.error("Lỗi thao tác nhóm:", error);
+      toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!user) return null;
 
@@ -54,14 +84,6 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
 
   const isOnline = otherUser ? onlineUsers.includes(otherUser._id) : false;
   const isConvoMuted = isMuted(conversation);
-
-  const usernameTag = isGroup
-    ? `${conversation.participants.length} thành viên`
-    : `@${otherUser?.displayName?.toLowerCase().replace(/\s+/g, "") || "user"}`;
-
-  const bioRole = isGroup
-    ? "Nhóm thảo luận & kết nối bạn bè"
-    : "Lead Illustrator & Mascot Designer";
 
   return (
     <aside className="flex flex-col h-full w-full md:w-[320px] lg:w-[340px] bg-white dark:bg-slate-900 border-l border-slate-200/70 dark:border-slate-800 flex-shrink-0 select-none overflow-hidden animate-in slide-in-from-right duration-200">
@@ -82,18 +104,18 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
 
       {/* Nội dung cuộn mượt */}
       <div className="flex-1 overflow-y-auto beautiful-scrollbar p-5 space-y-6">
-        {/* 2. Profile Card bo tròn lớn */}
+        {/* Profile card */}
         <div className="flex flex-col items-center text-center">
           <div className="relative mb-3 group">
             <div className="p-1 rounded-3xl bg-gradient-to-tr from-indigo-100 to-purple-100 dark:from-slate-800 dark:to-slate-700 shadow-sm">
-              <Avatar className="size-24 rounded-2xl border-2 border-white dark:border-slate-800">
+              <Avatar className="size-24 rounded-sm border-2 border-white dark:border-slate-800">
                 <AvatarImage
                   src={
                     isGroup ? undefined : (otherUser?.avatarUrl ?? undefined)
                   }
                   className="object-cover"
                 />
-                <AvatarFallback className="bg-indigo-100 text-indigo-700 font-bold text-xl rounded-2xl">
+                <AvatarFallback className="bg-indigo-100 text-indigo-700 font-bold text-xl rounded-sm">
                   {title.slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
@@ -113,19 +135,21 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
               <BadgeCheck className="size-4 text-[#5865F2] fill-[#5865F2]/20" />
             )}
           </div>
-
-          {/* Chức danh / Bio */}
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-2 max-w-[240px]">
-            {bioRole}
-          </p>
-
-          {/* Tag Username dạng viên thuốc màu xanh ngọc mint */}
-          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/50">
-            {usernameTag}
-          </span>
+          {isGroup && isOwner && (editingName ? (
+            <form className="flex gap-2 mt-2" onSubmit={async (event) => {
+              event.preventDefault();
+              const trimmed = name.trim();
+              if (!trimmed) return;
+              if (await runGroupAction(() => chatService.renameGroup(conversation._id, trimmed), "Đã đổi tên nhóm")) setEditingName(false);
+            }}>
+              <input aria-label="Tên nhóm" className="border rounded px-2 min-w-0 w-36" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} />
+              <Button type="submit" size="sm" disabled={busy || !name.trim()}>Lưu</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setEditingName(false)}>Hủy</Button>
+            </form>
+          ) : <Button type="button" variant="outline" size="sm" onClick={() => { setName(title); setEditingName(true); }}>Đổi tên nhóm</Button>)}
         </div>
 
-        {/* 3. Cụm 3 nút hành động nhanh vuông bo tròn */}
+        {/* Cụm 3 nút hành động: Thông báo, Ghim tin, Và ẩn nhóm */}
         <div className="grid grid-cols-3 gap-2.5">
           {/* Nút Thông báo */}
           <button
@@ -137,7 +161,7 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
                 setOpenMuteDialog(true);
               }
             }}
-            className={`flex flex-col items-center justify-center p-3 rounded-2xl transition-all duration-200 ${
+            className={`flex flex-col items-center justify-center p-3 rounded-sm transition-all duration-200 ${
               isConvoMuted
                 ? "bg-slate-100 dark:bg-slate-800 text-slate-400"
                 : "bg-indigo-50/60 dark:bg-indigo-950/30 text-[#5865F2] hover:bg-indigo-100/70"
@@ -161,26 +185,27 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
                   : "Chưa có tin nhắn nào được ghim trong cuộc trò chuyện",
               )
             }
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 text-[#5865F2] hover:bg-indigo-100/70 transition-all duration-200"
+            className="flex flex-col items-center justify-center p-3 rounded-sm bg-indigo-50/60 dark:bg-indigo-950/30 text-[#5865F2] hover:bg-indigo-100/70 transition-all duration-200"
           >
             <Pin className="size-5 mb-1.5 rotate-45" />
             <span className="text-[11px] font-medium">Ghim tin</span>
           </button>
 
-          {/* Nút Chặn */}
+          {/* Nút ẩn convo */}
           <button
             type="button"
-            onClick={() =>
-              toast.info("Tính năng chặn liên hệ đang được hoàn thiện")
-            }
-            className="flex flex-col items-center justify-center p-3 rounded-2xl bg-rose-50/60 dark:bg-rose-950/30 text-rose-500 hover:bg-rose-100/70 transition-all duration-200"
+            onClick={() => {
+              hideConversation(conversation._id);
+              onClose();
+            }}
+            className="flex flex-col items-center justify-center p-3 rounded-sm bg-rose-50/60 dark:bg-rose-950/30 text-rose-500 hover:bg-rose-100/70 transition-all duration-200"
           >
             <Ban className="size-5 mb-1.5" />
-            <span className="text-[11px] font-medium">Chặn</span>
+            <span className="text-[11px] font-medium">Ẩn</span>
           </button>
         </div>
 
-        {/* 4. Danh sách thành viên (Nếu là nhóm) */}
+        {/* Danh sách thành viên (Nếu là nhóm) */}
         {isGroup && (
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -190,74 +215,49 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
                   Thành viên nhóm ({conversation.participants.length})
                 </span>
               </span>
+              <Button size="sm" variant="outline" onClick={() => { setSelected([]); setAddOpen(true); void getFriends(); }}>Thêm</Button>
             </div>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto beautiful-scrollbar">
-              {conversation.participants.map((p: Participant) => (
-                <div
-                  key={p._id}
-                  className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Avatar className="size-7">
-                      <AvatarImage src={p.avatarUrl ?? undefined} />
-                      <AvatarFallback className="text-[10px]">
-                        {p.displayName.slice(0, 2).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
-                      {p.displayName}
+
+            <div className="space-y-1.5 max-h-52 overflow-y-auto beautiful-scrollbar">
+              {conversation.participants.map((p: Participant) => {
+                const isGroupCreator = p._id === conversation.group?.createdBy;
+                return (
+                  <div
+                    key={p._id}
+                    className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserAvatar
+                        type="chat"
+                        name={p.displayName.charAt(0).toUpperCase()}
+                        avatarUrl={p.avatarUrl ?? undefined}
+                      />
+
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                        {p.displayName}
+                      </span>
+                    </div>
+
+                    <span
+                      className={`text-xs font-semibold shrink-0`}
+                    >
+                      {isGroupCreator ? "Trưởng nhóm" : "Thành viên"}
                     </span>
+                    {isOwner && !isGroupCreator && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setKickTarget(p)}>Xóa</Button>}
                   </div>
-                  {p._id === conversation.group?.createdBy && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-600 font-semibold">
-                      Trưởng nhóm
-                    </span>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* 5. Section Hình ảnh & Tệp (Thumbnail Grid) */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              Hình ảnh & Tệp (18)
-            </span>
-            <button
-              type="button"
-              onClick={() => toast.info("Xem toàn bộ thư viện đa phương tiện")}
-              className="text-xs font-semibold text-[#5865F2] hover:underline"
-            >
-              Xem tất cả
-            </button>
-          </div>
-
-          {/* Lưới hình ảnh xem nhanh */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="aspect-square rounded-2xl bg-indigo-100/60 dark:bg-slate-800 flex items-center justify-center overflow-hidden border border-slate-100 dark:border-slate-700">
-              <ImageIcon className="size-6 text-indigo-400" />
-            </div>
-            <div className="aspect-square rounded-2xl bg-teal-100/60 dark:bg-slate-800 flex items-center justify-center overflow-hidden border border-slate-100 dark:border-slate-700">
-              <ImageIcon className="size-6 text-teal-400" />
-            </div>
-            <div
-              onClick={() => toast.info("Xem toàn bộ tệp")}
-              className="aspect-square rounded-2xl bg-indigo-50 dark:bg-slate-800 flex items-center justify-center text-xs font-bold text-[#5865F2] cursor-pointer hover:bg-indigo-100 transition-colors border border-indigo-100 dark:border-slate-700"
-            >
-              +15
-            </div>
-          </div>
-        </div>
-
-        {/* 6. Danh sách Menu cài đặt cuộc trò chuyện */}
+        {/* Danh sách Menu cài đặt cuộc trò chuyện */}
         <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
           {/* Đổi chủ đề đoạn chat */}
           <button
             type="button"
-            onClick={() => toast.info("Chủ đề hiện tại: Tím Indigo Pastel")}
-            className="flex items-center justify-between w-full p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left"
+            onClick={() => toast.info("Tính năng đổi chủ đề đoạn chat sắp ra mắt")}
+            className="flex items-center justify-between w-full p-3 rounded-[5px] hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left"
           >
             <div className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-200">
               <Palette className="size-4 text-slate-400" />
@@ -266,20 +266,78 @@ export const ConversationInfoPanel: React.FC<ConversationInfoPanelProps> = ({
             <ChevronRight className="size-4 text-slate-400" />
           </button>
 
-          {/* Mã hóa đầu cuối */}
-          <div className="flex items-center justify-between w-full p-3 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 text-left">
-            <div className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-200">
-              <ShieldCheck className="size-4 text-emerald-500" />
-              <span>Mã hóa đầu cuối</span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <span className="size-1.5 rounded-full bg-emerald-500" />
-              <span>Bật</span>
-            </span>
-          </div>
+          {/* Nút rời nhóm */}
+          {isGroup && isOwner && <Button type="button" variant="destructive" disabled={busy} className="w-full" onClick={() => setDisbandOpen(true)}>Giải tán nhóm</Button>}
+          {isGroup && !isOwner && (
+            <LeaveGroupConfirmDialog
+              onConfirm={async () => {
+                if (await runGroupAction(() => leaveConversation(conversation._id), "Đã rời nhóm", false)) onClose();
+              }}
+            >
+              <Button
+                type="button"
+                variant="destructive"
+                className="flex items-center justify-between w-full p-3 rounded-[5px] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 text-xs font-medium">
+                  <LogOut className="size-4" />
+                  <span>Rời nhóm</span>
+                </div>
+              </Button>
+            </LeaveGroupConfirmDialog>
+          )}
         </div>
       </div>
 
+      <AlertDialog open={kickTarget !== null} onOpenChange={(open) => { if (!open && !busy) setKickTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Xóa {kickTarget?.displayName} khỏi nhóm?</AlertDialogTitle>
+            <AlertDialogDescription>Thành viên này sẽ không còn quyền truy cập nhóm. Lịch sử tin nhắn vẫn được giữ lại cho các thành viên còn lại.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Hủy</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={async (event) => {
+              event.preventDefault();
+              if (kickTarget && await runGroupAction(() => chatService.removeGroupMember(conversation._id, kickTarget._id), "Đã xóa thành viên")) setKickTarget(null);
+            }}>Xóa thành viên</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={disbandOpen} onOpenChange={(open) => { if (!busy) setDisbandOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Giải tán nhóm?</AlertDialogTitle>
+            <AlertDialogDescription>Nhóm và toàn bộ tin nhắn sẽ bị xóa vĩnh viễn đối với tất cả thành viên. Hành động này không thể hoàn tác.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Hủy</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={async (event) => {
+              event.preventDefault();
+              if (await runGroupAction(() => chatService.disbandGroup(conversation._id), "Đã giải tán nhóm", false)) {
+                setDisbandOpen(false);
+                useChatStore.getState().removeGroupAccess(conversation._id);
+                onClose();
+              }
+            }}>Giải tán nhóm</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Thêm bạn bè vào nhóm</DialogTitle></DialogHeader>
+          <div className="max-h-64 overflow-y-auto space-y-2">
+            {availableFriends.length === 0 && <p>Không có bạn bè để thêm.</p>}
+            {availableFriends.map((friend) => <label key={friend._id} className="flex items-center gap-2">
+              <input type="checkbox" checked={selected.includes(friend._id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, friend._id] : current.filter((id) => id !== friend._id))} />
+              {friend.displayName}
+            </label>)}
+          </div>
+          <Button disabled={busy || selected.length === 0} onClick={async () => {
+            if (await runGroupAction(() => chatService.addGroupMembers(conversation._id, selected), "Đã thêm thành viên")) setAddOpen(false);
+          }}>Thêm thành viên</Button>
+        </DialogContent>
+      </Dialog>
       {/* Mute dialog */}
       {openMuteDialog && (
         <MuteDialog

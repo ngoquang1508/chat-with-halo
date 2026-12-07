@@ -96,8 +96,23 @@ export const chatService = {
   },
 
   async leaveConversation(convoId: string) {
-    const res = await api.patch(`/conversations/${convoId}/leave`);
-    return res.data.message;
+    await api.post(`/groups/${convoId}/leave`);
+  },
+
+  async addGroupMembers(id: string, memberIds: string[]) {
+    await api.post(`/groups/${id}/members`, { memberIds });
+  },
+
+  async removeGroupMember(id: string, userId: string) {
+    await api.delete(`/groups/${id}/members/${userId}`);
+  },
+
+  async renameGroup(id: string, name: string) {
+    await api.patch(`/groups/${id}/name`, { name });
+  },
+
+  async disbandGroup(id: string) {
+    await api.delete(`/groups/${id}`);
   },
 
   async muteConversation(convoId: string, mutedUntil: Date | null = null) {

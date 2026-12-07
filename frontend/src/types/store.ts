@@ -51,7 +51,7 @@ export interface ChatState {
 
   setActiveConversation: (id: string | null) => void;
   setScrollTargetMessageId: (id: string | null) => void;
-  fetchConversationById: (convoId: string) => void;
+  fetchConversationById: (convoId: string) => Promise<void>;
   fetchConversations: () => Promise<void>;
   fetchMessages: (conversationId?: string) => Promise<void>;
   fetchMessagesAround: (conversationId: string, messageId: string) => Promise<boolean>;
@@ -78,9 +78,11 @@ export interface ChatState {
     type: "group" | "direct",
     name: string,
     memberIds: string[]
-  ) => Promise<void>;
+  ) => Promise<Conversation>;
   hideConversation: (convoId: string) => Promise<void>;
   leaveConversation: (convoId: string) => Promise<void>;
+  removeGroupAccess: (convoId: string) => void;
+  restoreGroupAccess: (convoId: string) => void;
   muteConversation: (convoId: string, mutedUntil?: Date | null) => Promise<void>;
   fetchPinnedMessages: (convoId: string) => Promise<void>; 
   pinMessage: (message: Message) => Promise<void>;         

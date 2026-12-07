@@ -52,7 +52,7 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (error.response?.status === 403 && !originalRequest._retry) {
+    if (error.response?.status === 403 && error.response?.data?.message === "Access token hết hạn hoặc không đúng" && !originalRequest._retry) {
       if (isRefreshing) {
         // Đang trong quá trình refresh token -> xếp request vào hàng đợi
         return new Promise((resolve, reject) => {

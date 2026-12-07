@@ -1,543 +1,800 @@
-import { chatService } from "@/services/chatService";
-import type { ChatState } from "@/types/store";
+
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { toast } from "sonner";
+
+import { chatService } from "@/services/chatService";
+import type { ChatState } from "@/types/store";
+import type { Conversation, Message } from "@/types/chat";
+
 import { useAuthStore } from "./useAuthStore";
 import { useSocketStore } from "./useSocketStore";
-import type { Conversation, Message } from "@/types/chat";
-import { toast } from "sonner";
+
+// Các request tải tin nhắn có thể chạy đồng thời.
+let messageRequestCount = 0;
+const revokedGroups = new Set<string>();
+const groupVersions = new Map<string, number>();
+const invalidateGroup = (id: string) => groupVersions.set(id, (groupVersions.get(id) ?? 0) + 1);
 
 export const useChatStore = create<ChatState>()(
   persist(
-    (set, get) => ({
-      conversations: [],
-      messages: {},
+    (set, get) => {
+      // Quản lý trạng thái loading khi có nhiều request đồng thời.
+      const startMessageRequest = () => {
+        messageRequestCount += 1;
+        set({ messageLoading: true });
+      };
 
-      activeConversationId: null,
-      convoLoading: false, // convo loading
-      messageLoading: false,
-      pinnedMessages: [],
-      loading: false,
-      replyingTo: null,
-      scrollTargetMessageId: null,
+      const endMessageRequest = () => {
+        messageRequestCount = Math.max(0, messageRequestCount - 1);
+        set({ messageLoading: messageRequestCount > 0 });
+      };
 
-      setActiveConversation: (id) =>
-        set({ activeConversationId: id, scrollTargetMessageId: null }),
-      setScrollTargetMessageId: (id) => set({ scrollTargetMessageId: id }),
-      reset: () => {
-        set({
-          conversations: [],
-          messages: {},
-          activeConversationId: null,
-          convoLoading: false,
-          messageLoading: false,
-          scrollTargetMessageId: null,
-        });
-      },
-      fetchConversationById: async (convoId: string) => {
-        try {
-          const conversation = await chatService.fetchConversationById(convoId);
-          set((state) => {
-            const exists = state.conversations.some(
-              (c) => c._id === conversation._id,
-            );
-            return {
-              conversations: exists
-                ? state.conversations
-                : [conversation, ...state.conversations],
-            };
-          });
-        } catch (error) {
-          console.error("Lỗi khi fetchConversationById:", error);
-        }
-      },
-      fetchConversations: async () => {
-        try {
-          set({ convoLoading: true });
-          const { conversations } = await chatService.fetchConversations();
-
-          set({ conversations, convoLoading: false });
-        } catch (error) {
-          console.error("Lỗi xảy ra khi fetchConversations:", error);
-          set({ convoLoading: false });
-        }
-      },
-      fetchMessages: async (conversationId) => {
-        const { activeConversationId, messages } = get();
+      // Xử lý isOwn cho danh sách tin nhắn.
+      const processMessages = (messages: Message[]) => {
         const { user } = useAuthStore.getState();
 
-        const convoId = conversationId ?? activeConversationId;
-        if (!convoId) return;
+        return messages.map((message) => ({
+          ...message,
+          isOwn: message.senderId === user?._id,
+        }));
+      };
 
-        const current = messages?.[convoId];
+      // Sắp xếp cuộc trò chuyện theo thời gian tin nhắn cuối.
+      const sortConversations = (conversations: Conversation[]) => {
+        return [...conversations].sort(
+          (a, b) =>
+            new Date(b.lastMessageAt).getTime() -
+            new Date(a.lastMessageAt).getTime(),
+        );
+      };
 
-        // Chỉ chặn khi đã có tin VÀ không còn trang nào nữa
-        if (current && current.nextCursor === null) return;
+      return {
+        conversations: [],
+        messages: {},
 
-        const nextCursor = current?.nextCursor ?? "";
+        activeConversationId: null,
+        convoLoading: false,
+        messageLoading: false,
+        pinnedMessages: [],
+        loading: false,
+        replyingTo: null,
+        scrollTargetMessageId: null,
 
-        set({ messageLoading: true });
+        // ==========================================
+        // STATE
+        // ==========================================
 
-        try {
-          const { messages: fetched, cursor } = await chatService.fetchMessages(
-            convoId,
-            nextCursor,
-          );
+        setActiveConversation: (id) =>
+          set({
+            activeConversationId: id,
+            scrollTargetMessageId: null,
+          }),
 
-          const processed = fetched.map((m) => ({
-            ...m,
-            isOwn: m.senderId === user?._id,
-          }));
+        setScrollTargetMessageId: (id) =>
+          set({ scrollTargetMessageId: id }),
 
-          set((state) => {
-            const prev = state.messages[convoId]?.items ?? [];
-            // Tối ưu: Dùng Map deduplicate O(N) thay vì filter + findIndex O(N^2) gây đơ giật UI
-            const messageMap = new Map<string, Message>();
-            for (const msg of processed) {
-              messageMap.set(msg._id, msg);
+        reset: () => {
+          messageRequestCount = 0;
+          revokedGroups.clear();
+
+          set({
+            conversations: [],
+            messages: {},
+            activeConversationId: null,
+            convoLoading: false,
+            messageLoading: false,
+            pinnedMessages: [],
+            loading: false,
+            replyingTo: null,
+            scrollTargetMessageId: null,
+          });
+        },
+
+        setReplyingTo: (message) =>
+          set({ replyingTo: message }),
+
+        // ==========================================
+        // CONVERSATIONS
+        // ==========================================
+
+        fetchConversationById: async (convoId) => {
+          const version = groupVersions.get(convoId) ?? 0;
+          try {
+            const conversation =
+              await chatService.fetchConversationById(convoId);
+
+            if (revokedGroups.has(convoId) || version !== (groupVersions.get(convoId) ?? 0)) return;
+            set((state) => {
+              const exists = state.conversations.some(
+                (item) => item._id === conversation._id,
+              );
+
+              const previous = state.conversations.find((item) => item._id === convoId);
+              const userId = useAuthStore.getState().user?._id;
+              const oldJoin = previous?.participants.find((p) => p._id === userId)?.joinedAt;
+              const newJoin = conversation.participants.find((p: { _id: string }) => p._id === userId)?.joinedAt;
+              const changed = conversation.type === "group" && (!previous || (!!oldJoin && !!newJoin && oldJoin !== newJoin));
+              const messages = { ...state.messages };
+              if (changed) { delete messages[convoId]; invalidateGroup(convoId); }
+              return {
+                ...(changed ? { messages, ...(state.activeConversationId === convoId ? { ...(previous ? { activeConversationId: null } : {}), pinnedMessages: [], replyingTo: null, scrollTargetMessageId: null } : {}) } : {}),
+                conversations: exists
+                  ? state.conversations.map((item) =>
+                      item._id === conversation._id
+                        ? conversation
+                        : item,
+                    )
+                  : [conversation, ...state.conversations],
+              };
+            });
+          } catch (error) {
+            console.error("Lỗi khi fetchConversationById:", error);
+            throw error;
+          }
+        },
+
+        fetchConversations: async () => {
+          try {
+            set({ convoLoading: true });
+
+            const versionsAtFetch = new Map(groupVersions);
+            const revokedAtFetch = new Set(revokedGroups);
+            const { conversations } =
+              await chatService.fetchConversations();
+            for (const item of conversations) {
+              if (revokedAtFetch.has(item._id) && (versionsAtFetch.get(item._id) ?? 0) === (groupVersions.get(item._id) ?? 0)) revokedGroups.delete(item._id);
             }
-            for (const msg of prev) {
-              messageMap.set(msg._id, msg);
-            }
-            const merged = Array.from(messageMap.values());
+            set((state) => {
+              const userId = useAuthStore.getState().user?._id;
+              const messages = { ...state.messages };
+              let clearActive = false;
+              const result = conversations.filter((item) => !revokedGroups.has(item._id) && (versionsAtFetch.get(item._id) ?? 0) === (groupVersions.get(item._id) ?? 0));
+              for (const item of result) {
+                const previous = state.conversations.find((c) => c._id === item._id);
+                const oldJoin = previous?.participants.find((p) => p._id === userId)?.joinedAt;
+                const newJoin = item.participants.find((p) => p._id === userId)?.joinedAt;
+                if (item.type === "group" && (!previous || (oldJoin && newJoin && oldJoin !== newJoin))) {
+                  delete messages[item._id];
+                  invalidateGroup(item._id);
+                  if (state.activeConversationId === item._id) clearActive = true;
+                }
+              }
+              for (const item of state.conversations) {
+                if (!revokedGroups.has(item._id) && (versionsAtFetch.get(item._id) ?? 0) !== (groupVersions.get(item._id) ?? 0) && !result.some((c) => c._id === item._id)) result.push(item);
+              }
+              return { conversations: result, messages, ...(clearActive ? { activeConversationId: null, pinnedMessages: [], replyingTo: null, scrollTargetMessageId: null } : {}) };
+            });
+          } catch (error) {
+            console.error("Lỗi khi fetchConversations:", error);
+            throw error;
+          } finally {
+            set({ convoLoading: false });
+          }
+        },
 
-            return {
+        // ==========================================
+        // MESSAGES
+        // ==========================================
+
+        fetchMessages: async (conversationId) => {
+          const convoId =
+            conversationId ?? get().activeConversationId;
+
+          if (!convoId) return;
+          const version = groupVersions.get(convoId) ?? 0;
+
+          const current = get().messages[convoId];
+
+          // Không tải lại nếu đã tải hết tin nhắn.
+          if (current && current.nextCursor === null) return;
+
+          const nextCursor = current?.nextCursor ?? "";
+
+          startMessageRequest();
+
+          try {
+            const { messages: fetched, cursor } =
+              await chatService.fetchMessages(convoId, nextCursor);
+
+            const processed = processMessages(fetched);
+            if (revokedGroups.has(convoId) || version !== (groupVersions.get(convoId) ?? 0)) return;
+
+            set((state) => {
+              const previous =
+                state.messages[convoId]?.items ?? [];
+
+              // Deduplicate tin nhắn bằng Map: O(N).
+              const messageMap = new Map<string, Message>();
+
+              for (const message of processed) {
+                messageMap.set(message._id, message);
+              }
+
+              // Ưu tiên dữ liệu đã có trong state.
+              for (const message of previous) {
+                messageMap.set(message._id, message);
+              }
+
+              return {
+                messages: {
+                  ...state.messages,
+                  [convoId]: {
+                    items: Array.from(messageMap.values()),
+                    hasMore: !!cursor,
+                    nextCursor: cursor ?? null,
+                    isJumped:
+                      state.messages[convoId]?.isJumped ?? false,
+                  },
+                },
+              };
+            });
+          } catch (error) {
+            console.error("Lỗi khi fetchMessages:", error);
+            throw error;
+          } finally {
+            endMessageRequest();
+          }
+        },
+
+        fetchMessagesAround: async (conversationId, messageId) => {
+          const version = groupVersions.get(conversationId) ?? 0;
+          startMessageRequest();
+
+          try {
+            const {
+              messages,
+              cursor,
+              hasMoreAfter,
+            } = await chatService.fetchMessagesAround(
+              conversationId,
+              messageId,
+            );
+
+            const processed = processMessages(messages);
+            if (revokedGroups.has(conversationId) || version !== (groupVersions.get(conversationId) ?? 0)) return false;
+
+            set((state) => ({
               messages: {
                 ...state.messages,
-                [convoId]: {
-                  items: merged,
+                [conversationId]: {
+                  items: processed,
                   hasMore: !!cursor,
                   nextCursor: cursor ?? null,
-                  isJumped: state.messages[convoId]?.isJumped ?? false,
+                  isJumped: !!hasMoreAfter,
                 },
               },
-            };
-          });
-        } catch (error) {
-          console.error("Lỗi xảy ra khi fetchMessages:", error);
-        } finally {
-          set({ messageLoading: false });
-        }
-      },
-      fetchMessagesAround: async (conversationId, messageId) => {
-        set({ messageLoading: true });
-        try {
-          const { user } = useAuthStore.getState();
-          const { messages, cursor, hasMoreAfter } =
-            await chatService.fetchMessagesAround(conversationId, messageId);
+            }));
 
-          const processed = messages.map((m) => ({
-            ...m,
-            isOwn: m.senderId === user?._id,
-          }));
+            return true;
+          } catch (error) {
+            console.error("Lỗi khi fetchMessagesAround:", error);
+            return false;
+          } finally {
+            endMessageRequest();
+          }
+        },
 
-          set((state) => ({
-            messages: {
-              ...state.messages,
-              [conversationId]: {
-                items: processed,
-                hasMore: !!cursor,
-                nextCursor: cursor ?? null,
-                isJumped: !!hasMoreAfter,
+        resetToLatestMessages: async (conversationId) => {
+          const version = groupVersions.get(conversationId) ?? 0;
+          startMessageRequest();
+
+          try {
+            const { messages, cursor } =
+              await chatService.fetchMessages(conversationId, "");
+
+            const processed = processMessages(messages);
+            if (revokedGroups.has(conversationId) || version !== (groupVersions.get(conversationId) ?? 0)) return;
+
+            set((state) => ({
+              messages: {
+                ...state.messages,
+                [conversationId]: {
+                  items: processed,
+                  hasMore: !!cursor,
+                  nextCursor: cursor ?? null,
+                  isJumped: false,
+                },
               },
-            },
-          }));
-          return true;
-        } catch (error) {
-          console.error("Lỗi xảy ra khi fetchMessagesAround:", error);
-          return false;
-        } finally {
-          set({ messageLoading: false });
-        }
-      },
-      resetToLatestMessages: async (conversationId) => {
-        set({ messageLoading: true });
-        try {
-          const { user } = useAuthStore.getState();
-          const { messages, cursor } = await chatService.fetchMessages(
-            conversationId,
-            "",
-          );
+            }));
+          } catch (error) {
+            console.error("Lỗi khi resetToLatestMessages:", error);
+            throw error;
+          } finally {
+            endMessageRequest();
+          }
+        },
 
-          const processed = messages.map((m) => ({
-            ...m,
-            isOwn: m.senderId === user?._id,
-          }));
+        // ==========================================
+        // SEND MESSAGES
+        // ==========================================
 
-          set((state) => ({
-            messages: {
-              ...state.messages,
-              [conversationId]: {
-                items: processed,
-                hasMore: !!cursor,
-                nextCursor: cursor ?? null,
-                isJumped: false,
-              },
-            },
-          }));
-        } catch (error) {
-          console.error("Lỗi xảy ra khi resetToLatestMessages:", error);
-        } finally {
-          set({ messageLoading: false });
-        }
-      },
-      sendDirectMessage: async (recipientId, content, imgUrl, replyTo) => {
-        try {
-          const { activeConversationId } = get();
-          await chatService.sendDirectMessage(
-            recipientId,
-            content,
-            imgUrl,
-            activeConversationId || undefined,
-            replyTo,
-          );
-          set((state) => ({
-            conversations: state.conversations.map((c) =>
-              c._id === activeConversationId ? { ...c, seenBy: [] } : c,
-            ),
-            replyingTo: null,
-          }));
-        } catch (error) {
-          console.error("Lỗi xảy ra khi gửi direct message", error);
-        }
-      },
-      sendGroupMessage: async (conversationId, content, imgUrl, replyTo) => {
-        try {
-          await chatService.sendGroupMessage(conversationId, content, imgUrl, replyTo);
-          set((state) => ({
-            conversations: state.conversations.map((c) =>
-              c._id === get().activeConversationId ? { ...c, seenBy: [] } : c,
-            ),
-            replyingTo: null,
-          }));
-        } catch (error) {
-          console.error("Lỗi xảy ra gửi group message", error);
-        }
-      },
-      addMessage: (message: Message) => {
-        try {
-          const { user } = useAuthStore.getState();
-          message.isOwn = message.senderId === user?._id;
+        sendDirectMessage: async (
+          recipientId,
+          content,
+          imgUrl,
+          replyTo,
+        ) => {
+          const conversationId = get().activeConversationId;
 
-          const convoId = message.conversationId;
+          try {
+            await chatService.sendDirectMessage(
+              recipientId,
+              content,
+              imgUrl,
+              conversationId ?? undefined,
+              replyTo,
+            );
+
+            set((state) => ({
+              conversations: state.conversations.map((conversation) =>
+                conversation._id === conversationId
+                  ? { ...conversation, seenBy: [] }
+                  : conversation,
+              ),
+              replyingTo: null,
+            }));
+          } catch (error) {
+            console.error("Lỗi khi gửi direct message:", error);
+            throw error;
+          }
+        },
+
+        sendGroupMessage: async (
+          conversationId,
+          content,
+          imgUrl,
+          replyTo,
+        ) => {
+          try {
+            await chatService.sendGroupMessage(
+              conversationId,
+              content,
+              imgUrl,
+              replyTo,
+            );
+
+            set((state) => ({
+              conversations: state.conversations.map((conversation) =>
+                conversation._id === conversationId
+                  ? { ...conversation, seenBy: [] }
+                  : conversation,
+              ),
+              replyingTo: null,
+            }));
+          } catch (error) {
+            console.error("Lỗi khi gửi group message:", error);
+            throw error;
+          }
+        },
+
+        // ==========================================
+        // MESSAGE SOCKET / STATE
+        // ==========================================
+
+        addMessage: (message) => {
+          const processed = processMessages([message])[0];
+          const conversationId = processed.conversationId;
+          if (revokedGroups.has(conversationId)) return;
 
           set((state) => {
-            const currentConvo = state.messages[convoId];
-            if (currentConvo?.isJumped) {
-              return state;
-            }
-            const prevItems = currentConvo?.items ?? [];
+            const current = state.messages[conversationId];
 
-            // Nếu tin nhắn đã có sẵn thì không thêm trùng
-            if (prevItems.some((m) => m._id === message._id)) {
+            // Không thêm tin nhắn khi đang xem kết quả jump.
+            if (current?.isJumped) return state;
+
+            const previous = current?.items ?? [];
+
+            // Tránh thêm tin nhắn trùng.
+            if (previous.some((item) => item._id === processed._id)) {
               return state;
             }
 
             return {
               messages: {
                 ...state.messages,
-                [convoId]: {
-                  items: [...prevItems, message],
-                  hasMore: currentConvo ? currentConvo.hasMore : true,
-                  nextCursor: currentConvo ? currentConvo.nextCursor : undefined,
+                [conversationId]: {
+                  items: [...previous, processed],
+                  hasMore: current?.hasMore ?? true,
+                  nextCursor: current?.nextCursor,
+                  isJumped: current?.isJumped ?? false,
                 },
               },
             };
           });
-        } catch (error) {
-          console.error("Lỗi xảy ra khi add message:", error);
-        }
-      },
-      updateConversation: (conversation: Partial<Conversation> & { _id: string }) => {
-        set((state) => ({
-          conversations: state.conversations
-            .map((c) =>
-              c._id === conversation._id ? { ...c, ...conversation } : c,
-            )
-            .sort(
-              (a, b) =>
-                new Date(b.lastMessageAt).getTime() -
-                new Date(a.lastMessageAt).getTime(),
-            ),
-        }));
-      },
-      markAsSeen: async () => {
-        try {
-          const { user } = useAuthStore.getState();
-          const { activeConversationId, conversations } = get();
+        },
 
-          if (!activeConversationId || !user) {
-            return;
-          }
+        // ==========================================
+        // UPDATE CONVERSATION
+        // ==========================================
 
-          const convo = conversations.find(
-            (c) => c._id === activeConversationId,
-          );
-
-          if (!convo) {
-            return;
-          }
-
-          if ((convo.unreadCounts?.[user._id] ?? 0) === 0) {
-            return;
-          }
-
-          await chatService.markAsSeen(activeConversationId);
-
+        updateConversation: (conversation) => {
           set((state) => ({
-            conversations: state.conversations.map((c) =>
-              c._id === activeConversationId && c.lastMessage
-                ? {
-                  ...c,
-                  unreadCounts: {
-                    ...c.unreadCounts,
-                    [user._id]: 0,
-                  },
-                }
-                : c,
+            conversations: sortConversations(
+              state.conversations.map((item) =>
+                item._id === conversation._id
+                  ? { ...item, ...conversation }
+                  : item,
+              ),
             ),
           }));
-        } catch (error) {
-          console.error("Lỗi xảy ra khi gọi markAsSeen trong store", error);
-        }
-      },
-      addConvo: (convo) => {
-        set((state) => {
-          const exists = state.conversations.some(
-            (c) => c._id.toString() === convo._id.toString(),
-          );
+        },
 
-          return {
-            conversations: exists
-              ? state.conversations
-              : [convo, ...state.conversations],
-            activeConversationId: convo._id,
-          };
-        });
-      },
-      createConversation: async (type, name, memberIds) => {
-        try {
-          set({ loading: true });
-          const conversation = await chatService.createConversation(
-            type,
-            name,
-            memberIds,
-          );
-
-          const existing = get().conversations.find(
-            (c) => c._id === conversation._id,
-          );
-
-          if (existing) {
-            set({ activeConversationId: conversation._id });
-            await get().fetchConversationById(conversation._id);
-          } else {
-            get().addConvo(conversation);
+        addConvo: (conversation) => {
+          if (conversation.type === "group") {
+            revokedGroups.delete(conversation._id);
+            invalidateGroup(conversation._id);
           }
-
-          useSocketStore
-            .getState()
-            .socket?.emit("join-conversation", conversation._id);
-        } catch (error) {
-          console.error(
-            "Lỗi xảy ra khi gọi createConversation trong store",
-            error,
-          );
-        } finally {
-          set({ loading: false });
-        }
-      },
-      hideConversation: async (convoId) => {
-        try {
-          set({ loading: true });
-
-          await chatService.hideConversation(convoId);
-
-          set((state) => ({
-            conversations: state.conversations.filter((c) => c._id !== convoId),
-            activeConversationId:
-              state.activeConversationId === convoId
-                ? null
-                : state.activeConversationId,
-          }));
-
-          toast.info("Đã ẩn đoạn chat");
-        } catch (error) {
-          console.error("Lỗi xảy ra khi gọi hideConversation: ", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        } finally {
-          set({ loading: false });
-        }
-      },
-      leaveConversation: async (convoId) => {
-        try {
-          set({ loading: true });
-
-          await chatService.leaveConversation(convoId);
-
-          set((state) => ({
-            conversations: state.conversations.filter((c) => c._id !== convoId),
-            activeConversationId:
-              state.activeConversationId === convoId
-                ? null
-                : state.activeConversationId,
-          }));
-
-          toast.info("Đã rời nhóm");
-        } catch (error) {
-          console.error("Lỗi xảy ra khi gọi leaveConversation: ", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại");
-        } finally {
-          set({ loading: false });
-        }
-      },
-      muteConversation: async (convoId, mutedUntil = null) => {
-        try {
-          set({ loading: true });
-          const { muted } = await chatService.muteConversation(
-            convoId,
-            mutedUntil,
-          );
-
-          set((state) => ({
-            conversations: state.conversations.map((c) => {
-              if (c._id !== convoId) return c;
-              const { user } = useAuthStore.getState();
-              if (!user) return c;
-              return {
-                ...c,
-                mutedBy: muted
-                  ? [
-                    ...(c.mutedBy ?? []),
-                    {
-                      userId: user._id,
-                      mutedUntil: mutedUntil?.toISOString() ?? null,
-                    },
-                  ]
-                  : (c.mutedBy ?? []).filter((m) => m.userId !== user._id),
-              };
-            }),
-          }));
-
-          toast.success(muted ? "Đã tắt thông báo" : "Đã bật thông báo");
-        } catch (error) {
-          console.error("Lỗi khi muteConversation:", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        } finally {
-          set({ loading: false });
-        }
-      },
-      fetchPinnedMessages: async (convoId: string) => {
-        try {
-          const messages = await chatService.getPinnedMessages(convoId);
-          set({ pinnedMessages: messages });
-        } catch (error) {
-          console.error("Lỗi khi fetch tin nhắn ghim", error);
-          set({ pinnedMessages: [] });
-        }
-      },
-      pinMessage: async (message: Message) => {
-        try {
-          // Kiểm tra đã ghim chưa
-          const alreadyPinned = get().pinnedMessages.some(
-            (m) => m._id === message._id,
-          );
-          if (alreadyPinned) {
-            toast.info("Tin nhắn này đã được ghim rồi.");
-            return;
-          }
-
-          await chatService.pinMessage(message._id);
-          toast.success("Ghim tin nhắn thành công!");
-        } catch (error) {
-          console.error("Lỗi khi ghim tin nhắn", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        }
-      },
-      unpinMessage: async (messageId: string) => {
-        try {
-          await chatService.unpinMessage(messageId);
-          toast.success("Bỏ ghim tin nhắn thành công!");
-        } catch (error) {
-          console.error("Lỗi khi bỏ ghim tin nhắn", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        }
-      },
-      hideMessage: async (messageId: string, conversationId: string) => {
-        try {
-          await chatService.hideMessage(messageId);
-          // Xóa khỏi local state
-          set((state) => ({
-            messages: {
-              ...state.messages,
-              [conversationId]: {
-                ...state.messages[conversationId],
-                items: state.messages[conversationId].items.filter(
-                  (m) => m._id !== messageId,
-                ),
-              },
-            },
-          }));
-        } catch (error) {
-          console.error("Lỗi khi ẩn tin nhắn", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        }
-      },
-      recallMessage: async (messageId: string) => {
-        try {
-          await chatService.recallMessage(messageId);
-
           set((state) => {
-            const updated = { ...state.messages };
-            let updatedConversations = [...state.conversations];
+            const exists = state.conversations.some(
+              (item) => item._id === conversation._id,
+            );
 
-            for (const convoId in updated) {
-              const items = updated[convoId].items;
-              const exists = items.some((m) => m._id === messageId);
+            return {
+              conversations: exists
+                ? state.conversations.map((item) =>
+                    item._id === conversation._id
+                      ? { ...item, ...conversation }
+                      : item,
+                  )
+                : [conversation, ...state.conversations],
+              activeConversationId: conversation._id,
+            };
+          });
+        },
 
-              if (exists) {
-                updated[convoId] = {
-                  ...updated[convoId],
-                  items: items.map((m) =>
-                    m._id === messageId
-                      ? { ...m, isRecalled: true, content: null }
-                      : m,
+        markAsSeen: async () => {
+          try {
+            const { user } = useAuthStore.getState();
+            const { activeConversationId, conversations } = get();
+
+            if (!activeConversationId || !user) return;
+
+            const conversation = conversations.find(
+              (item) => item._id === activeConversationId,
+            );
+
+            if (!conversation) return;
+
+            if ((conversation.unreadCounts?.[user._id] ?? 0) === 0) {
+              return;
+            }
+
+            await chatService.markAsSeen(activeConversationId);
+
+            set((state) => ({
+              conversations: state.conversations.map((item) =>
+                item._id === activeConversationId
+                  ? {
+                      ...item,
+                      unreadCounts: {
+                        ...item.unreadCounts,
+                        [user._id]: 0,
+                      },
+                    }
+                  : item,
+              ),
+            }));
+          } catch (error) {
+            console.error("Lỗi khi markAsSeen:", error);
+          }
+        },
+
+        // ==========================================
+        // CREATE CONVERSATION
+        // ==========================================
+
+        createConversation: async (type, name, memberIds) => {
+          try {
+            set({ loading: true });
+
+            const conversation =
+              await chatService.createConversation(
+                type,
+                name,
+                memberIds,
+              );
+
+            // Upsert conversation và đặt làm active.
+            get().addConvo(conversation);
+
+            useSocketStore
+              .getState()
+              .socket?.emit(
+                "join-conversation",
+                conversation._id,
+              );
+
+            return conversation;
+          } catch (error) {
+            console.error("Lỗi khi createConversation:", error);
+            throw error;
+          } finally {
+            set({ loading: false });
+          }
+        },
+
+        // ==========================================
+        // HIDE / LEAVE CONVERSATION
+        // ==========================================
+
+        hideConversation: async (conversationId) => {
+          try {
+            set({ loading: true });
+
+            await chatService.hideConversation(conversationId);
+            invalidateGroup(conversationId);
+
+            set((state) => {
+              const messages = { ...state.messages };
+              delete messages[conversationId];
+              return {
+              messages,
+              ...(state.activeConversationId === conversationId ? { pinnedMessages: [], replyingTo: null, scrollTargetMessageId: null } : {}),
+              conversations: state.conversations.filter(
+                (item) => item._id !== conversationId,
+              ),
+              activeConversationId:
+                state.activeConversationId === conversationId
+                  ? null
+                  : state.activeConversationId,
+              };
+            });
+
+            toast.success("Đã ẩn đoạn chat");
+          } catch (error) {
+            console.error("Lỗi khi hideConversation:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          } finally {
+            set({ loading: false });
+          }
+        },
+
+        restoreGroupAccess: (conversationId) => {
+          revokedGroups.delete(conversationId);
+          invalidateGroup(conversationId);
+          set((state) => {
+            const messages = { ...state.messages };
+            delete messages[conversationId];
+            return { messages, ...(state.activeConversationId === conversationId ? { activeConversationId: null, pinnedMessages: [], replyingTo: null, scrollTargetMessageId: null } : {}) };
+          });
+        },
+
+        removeGroupAccess: (conversationId) => {
+          revokedGroups.add(conversationId);
+          invalidateGroup(conversationId);
+          set((state) => {
+            const messages = { ...state.messages };
+            delete messages[conversationId];
+            const active = state.activeConversationId === conversationId;
+            return {
+              conversations: state.conversations.filter((item) => item._id !== conversationId),
+              messages,
+              ...(active ? { activeConversationId: null, pinnedMessages: [], replyingTo: null, scrollTargetMessageId: null } : {}),
+            };
+          });
+        },
+
+        leaveConversation: async (conversationId) => {
+          try {
+            set({ loading: true });
+
+            await chatService.leaveConversation(conversationId);
+            get().removeGroupAccess(conversationId);
+          } catch (error) {
+            console.error("Lỗi khi leaveConversation:", error);
+            throw error;
+          } finally {
+            set({ loading: false });
+          }
+        },
+
+        // ==========================================
+        // MUTE CONVERSATION
+        // ==========================================
+
+        muteConversation: async (conversationId, mutedUntil = null) => {
+          try {
+            set({ loading: true });
+
+            const { muted } = await chatService.muteConversation(
+              conversationId,
+              mutedUntil,
+            );
+
+            const { user } = useAuthStore.getState();
+
+            if (!user) return;
+
+            set((state) => ({
+              conversations: state.conversations.map((conversation) => {
+                if (conversation._id !== conversationId) {
+                  return conversation;
+                }
+
+                const currentMutedBy = (
+                  conversation.mutedBy ?? []
+                ).filter((item) => item.userId !== user._id);
+
+                return {
+                  ...conversation,
+                  mutedBy: muted
+                    ? [
+                        ...currentMutedBy,
+                        {
+                          userId: user._id,
+                          mutedUntil: mutedUntil?.toISOString() ?? null,
+                        },
+                      ]
+                    : currentMutedBy,
+                };
+              }),
+            }));
+
+            toast.success(
+              muted ? "Đã tắt thông báo" : "Đã bật thông báo",
+            );
+          } catch (error) {
+            console.error("Lỗi khi muteConversation:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          } finally {
+            set({ loading: false });
+          }
+        },
+
+        // ==========================================
+        // PINNED MESSAGES
+        // ==========================================
+
+        fetchPinnedMessages: async (conversationId) => {
+          const version = groupVersions.get(conversationId) ?? 0;
+          try {
+            const messages =
+              await chatService.getPinnedMessages(conversationId);
+
+            if (!revokedGroups.has(conversationId) && version === (groupVersions.get(conversationId) ?? 0) && get().activeConversationId === conversationId) set({ pinnedMessages: messages });
+          } catch (error) {
+            console.error("Lỗi khi fetchPinnedMessages:", error);
+            set({ pinnedMessages: [] });
+          }
+        },
+
+        pinMessage: async (message) => {
+          try {
+            const alreadyPinned = get().pinnedMessages.some(
+              (item) => item._id === message._id,
+            );
+
+            if (alreadyPinned) {
+              toast.info("Tin nhắn này đã được ghim rồi.");
+              return;
+            }
+
+            await chatService.pinMessage(message._id);
+
+            toast.success("Ghim tin nhắn thành công!");
+          } catch (error) {
+            console.error("Lỗi khi pinMessage:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          }
+        },
+
+        unpinMessage: async (messageId) => {
+          try {
+            await chatService.unpinMessage(messageId);
+
+            toast.success("Bỏ ghim tin nhắn thành công!");
+          } catch (error) {
+            console.error("Lỗi khi unpinMessage:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          }
+        },
+
+        // ==========================================
+        // HIDE MESSAGE
+        // ==========================================
+
+        hideMessage: async (messageId, conversationId) => {
+          try {
+            await chatService.hideMessage(messageId);
+
+            set((state) => {
+              const current = state.messages[conversationId];
+
+              if (!current) return state;
+
+              return {
+                messages: {
+                  ...state.messages,
+                  [conversationId]: {
+                    ...current,
+                    items: current.items.filter(
+                      (item) => item._id !== messageId,
+                    ),
+                  },
+                },
+              };
+            });
+          } catch (error) {
+            console.error("Lỗi khi hideMessage:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          }
+        },
+
+        // ==========================================
+        // RECALL MESSAGE
+        // ==========================================
+
+        recallMessage: async (messageId) => {
+          try {
+            await chatService.recallMessage(messageId);
+
+            set((state) => {
+              const updatedMessages = { ...state.messages };
+              const updatedConversations = [...state.conversations];
+
+              for (const conversationId in updatedMessages) {
+                const current = updatedMessages[conversationId];
+
+                const exists = current.items.some(
+                  (item) => item._id === messageId,
+                );
+
+                if (!exists) continue;
+
+                updatedMessages[conversationId] = {
+                  ...current,
+                  items: current.items.map((item) =>
+                    item._id === messageId
+                      ? {
+                          ...item,
+                          isRecalled: true,
+                          content: null,
+                        }
+                      : item,
                   ),
                 };
 
-                // Cập nhật lastMessage nếu tin bị thu hồi là tin cuối
-                updatedConversations = updatedConversations.map((c) => {
-                  if (c._id !== convoId) return c;
-                  if (c.lastMessage?._id !== messageId) return c;
-                  return {
-                    ...c,
-                    lastMessage: {
-                      ...c.lastMessage,
-                      content: null,
-                      isRecalled: true,
-                    },
-                  };
-                });
+                const index = updatedConversations.findIndex(
+                  (item) => item._id === conversationId,
+                );
+
+                if (index !== -1) {
+                  const conversation = updatedConversations[index];
+
+                  if (conversation.lastMessage?._id === messageId) {
+                    updatedConversations[index] = {
+                      ...conversation,
+                      lastMessage: {
+                        ...conversation.lastMessage,
+                        content: null,
+                        isRecalled: true,
+                      },
+                    };
+                  }
+                }
 
                 break;
               }
-            }
 
-            return {
-              messages: updated,
-              conversations: updatedConversations,
-            };
-          });
-        } catch (error) {
-          console.error("Lỗi khi thu hồi tin nhắn", error);
-          toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
-        }
-      },
-      setReplyingTo: (message) => set({ replyingTo: message }),
-    }),
+              return {
+                messages: updatedMessages,
+                conversations: updatedConversations,
+              };
+            });
+          } catch (error) {
+            console.error("Lỗi khi recallMessage:", error);
+            toast.error("Có lỗi xảy ra. Vui lòng thử lại.");
+          }
+        },
+      };
+    },
     {
       name: "chat-storage",
-      partialize: (state) => ({ conversations: state.conversations }),
+
+      partialize: (state) => ({
+        conversations: state.conversations,
+      }),
     },
   ),
 );

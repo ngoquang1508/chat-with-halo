@@ -5,6 +5,8 @@ import type { SocketState } from "@/types/store";
 import { useChatStore } from "./useChatStore";
 import { isMuted, showNotification } from "@/lib/notification";
 import { useFriendStore } from "@/stores/useFriendStore";
+import type { Conversation, Message } from "@/types/chat";
+import { toast } from "sonner";
 
 const baseURL = import.meta.env.VITE_SOCKET_URL;
 
@@ -26,6 +28,7 @@ export const useSocketStore = create<SocketState>((set, get) => ({
 
     socket.on("connect", () => {
       console.log("Đã kết nối với socket");
+      void useChatStore.getState().fetchConversations().catch(console.error);
     });
 
     // online users
@@ -54,7 +57,9 @@ export const useSocketStore = create<SocketState>((set, get) => ({
     socket.on("new-message", ({ message, conversation, unreadCounts }) => {
       const chatStore = useChatStore.getState();
 
-      chatStore.addMessage(message);
+      const exists = chatStore.conversations.some((c) => c._id === message.conversationId);
+      if (!exists && message.type === "system") return;
+      if (exists) chatStore.addMessage(message);
 
       const updatedConversation = {
         ...conversation,
@@ -66,11 +71,17 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       }
 
       // Hiện lại conversation nếu đang bị ẩn
-      const exists = chatStore.conversations.some(
-        (c) => c._id === message.conversationId,
-      );
       if (!exists) {
-        chatStore.fetchConversationById(message.conversationId);
+        void chatStore.fetchConversationById(message.conversationId).then(() => {
+          const current = useChatStore.getState();
+          if (current.conversations.some((item) => item._id === message.conversationId)) {
+            current.addMessage(message);
+            if (current.activeConversationId === message.conversationId) {
+              void current.resetToLatestMessages(message.conversationId).catch(console.error);
+              void current.fetchPinnedMessages(message.conversationId);
+            }
+          }
+        }).catch(console.error);
       } else {
         chatStore.updateConversation(updatedConversation);
       }
@@ -100,6 +111,28 @@ export const useSocketStore = create<SocketState>((set, get) => ({
       useChatStore.getState().updateConversation(updated);
     });
 
+    socket.on("group:updated", ({ conversationId, conversation, message }: { conversationId: string; conversation?: Conversation | null; message?: Message }) => {
+      const store = useChatStore.getState();
+      if (conversation) store.updateConversation(conversation);
+      if (message && store.conversations.some((item) => item._id === conversationId)) store.addMessage(message); // Deduplicate the matching new-message event.
+      if (store.conversations.some((item) => item._id === conversationId)) {
+        void store.fetchConversationById(conversationId).catch(console.error);
+      }
+    });
+
+    socket.on("group:joined", ({ conversationId }: { conversationId: string; conversation?: Conversation }) => {
+      socket.emit("join-conversation", conversationId);
+      useChatStore.getState().restoreGroupAccess(conversationId);
+      void useChatStore.getState().fetchConversationById(conversationId).catch(console.error);
+    });
+
+    socket.on("group:access-revoked", ({ conversationId, reason }: { conversationId: string; reason: "left" | "kicked" | "disbanded" }) => {
+      useChatStore.getState().removeGroupAccess(conversationId);
+      socket.emit("leave-conversation", conversationId);
+      if (reason === "kicked") toast.info("Bạn đã bị xóa khỏi nhóm");
+      if (reason === "disbanded") toast.info("Nhóm đã được giải tán");
+    });
+
     // new group chat
     socket.on("new-group", (conversation) => {
       useChatStore.getState().addConvo(conversation);
@@ -113,7 +146,7 @@ export const useSocketStore = create<SocketState>((set, get) => ({
         (c) => c._id === conversationId,
       );
       if (!exists) {
-        chatStore.fetchConversationById(conversationId);
+        void chatStore.fetchConversationById(conversationId).catch(console.error);
       }
     });
 
