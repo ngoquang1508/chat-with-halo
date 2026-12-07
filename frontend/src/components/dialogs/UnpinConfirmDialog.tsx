@@ -36,16 +36,13 @@ export const UnpinConfirmDialog: React.FC<UnpinConfirmDialogProps> = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <AlertDialogFooter>
-          <AlertDialogCancel className="rounded-xl">
+        <AlertDialogFooter className="flex ">
+          <AlertDialogCancel className="flex-1 rounded-xl hover:!bg-transparent hover:!text-current hover:!border-input">
             Hủy
           </AlertDialogCancel>
 
-          <AlertDialogAction
-            onClick={onConfirm}
-            className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-          >
-            Bỏ ghim
+          <AlertDialogAction className="rounded-xl flex-1" onClick={onConfirm}>
+            Đồng ý
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

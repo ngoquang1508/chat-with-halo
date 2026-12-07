@@ -150,7 +150,7 @@ export const AppSideNav: React.FC<AppSideNavProps> = ({
                 name={user?.displayName || "Bạn"}
                 type="sidebar"
                 avatarUrl={
-                  user?.avatarUrl || user?.displayName?.charAt(0).toUpperCase()
+                  user?.avatarUrl || undefined
                 }
                 className="border-[1px] border-blue-200"
               />
