@@ -19,6 +19,7 @@ export const sendDirectMessage = async (req, res) => {
 
     if (conversationId) {
       conversation = await Conversation.findById(conversationId);
+      if (!conversation) return res.status(404).json({ message: "Conversation not found" });
     }
 
     if (!conversation) {
@@ -32,6 +33,11 @@ export const sendDirectMessage = async (req, res) => {
         unreadCounts: new Map(),
       });
     }
+
+    if (conversation.type !== "direct" || !conversation.participants.some(p => String(p.userId) === String(senderId)) || !conversation.participants.some(p => String(p.userId) === String(recipientId))) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+    if (replyTo && !await Message.exists({ _id: replyTo, conversationId: conversation._id })) return res.status(400).json({ message: "Invalid reply" });
 
     // Hiện lại conversation với người nhận nếu đã ẩn
     await Conversation.findByIdAndUpdate(conversation._id, {
@@ -53,7 +59,7 @@ export const sendDirectMessage = async (req, res) => {
     // populate replyTo trước khi emit
     await message.populate({
       path: "replyTo",
-      select: "content senderId isRecalled",
+      select: "content senderId isRecalled createdAt",
     });
 
     updateConversationAfterCreateMessage(conversation, message, senderId);
@@ -79,6 +85,7 @@ export const sendGroupMessage = async (req, res) => {
       return res.status(400).json("Thiếu nội dung");
     }
 
+    if (replyTo && !await Message.exists({ _id: replyTo, conversationId, createdAt: { $gte: req.joinedAt }, deletedFor: { $ne: senderId } })) return res.status(400).json({ message: "Invalid reply" });
     const message = await Message.create({
       conversationId,
       senderId,
@@ -88,10 +95,12 @@ export const sendGroupMessage = async (req, res) => {
 
     await message.populate({
       path: "replyTo",
-      select: "content senderId isRecalled",
+      select: "content senderId isRecalled createdAt",
     });
 
     updateConversationAfterCreateMessage(conversation, message, senderId);
+    const currentMembers = new Set(conversation.participants.map(p => String(p.userId)));
+    conversation.hiddenFor = conversation.hiddenFor.filter(id => !currentMembers.has(String(id)));
 
     await conversation.save();
     emitNewMessage(io, conversation, message, req.user);
@@ -122,7 +131,9 @@ export const pinMessage = async (req, res) => {
       $addToSet: { pinnedMessages: message._id },
     });
 
-    io.to(message.conversationId.toString()).emit("message:pinned", message);
+    if (req.conversation.type === "group") {
+      for (const p of req.conversation.participants) if (message.createdAt >= p.joinedAt) io.to(String(p.userId)).emit("message:pinned", message);
+    } else io.to(message.conversationId.toString()).emit("message:pinned", message);
 
     return res.json(message);
   } catch (error) {
@@ -149,7 +160,9 @@ export const unpinMessage = async (req, res) => {
       $pull: { pinnedMessages: message._id },
     });
 
-    io.to(message.conversationId.toString()).emit("message:unpinned", message);
+    if (req.conversation.type === "group") {
+      for (const p of req.conversation.participants) if (message.createdAt >= p.joinedAt) io.to(String(p.userId)).emit("message:unpinned", message);
+    } else io.to(message.conversationId.toString()).emit("message:unpinned", message);
 
     return res.json(message);
   } catch (error) {

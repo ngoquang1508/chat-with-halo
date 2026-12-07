@@ -1,0 +1,11 @@
+import { Router } from "express";
+import { addMembers, kickMember, leaveGroup, disbandGroup, renameGroup } from "../controllers/groupController.js";
+import { lockRoute } from "../utils/conversationLock.js";
+const router = Router();
+const locked = (...handlers) => lockRoute(req => req.params.id, ...handlers);
+router.post("/:id/members", locked(addMembers));
+router.delete("/:id/members/:userId", locked(kickMember));
+router.post("/:id/leave", locked(leaveGroup));
+router.delete("/:id", locked(disbandGroup));
+router.patch("/:id/name", locked(renameGroup));
+export default router;

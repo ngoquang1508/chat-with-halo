@@ -68,7 +68,9 @@ export const checkGroupMembership = async (req, res, next) => {
       return res.status(403).json({ message: "Bạn không ở trong group này." });
     }
 
+    if (conversation.type !== "group") return res.status(403).json({ message: "Not a group" });
     req.conversation = conversation;
+    req.joinedAt = conversation.participants.find(p => p.userId.toString() === userId.toString()).joinedAt;
 
     next();
   } catch (error) {

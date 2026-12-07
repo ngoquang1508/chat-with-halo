@@ -90,9 +90,11 @@ export const createConversation = async (req, res) => {
     const formatted = { ...conversation.toObject(), participants };
 
     if (type === "group") {
-      memberIds.forEach((userId) => {
-        io.to(userId).emit("new-group", formatted);
-      });
+      for (const participant of participants) {
+        const id = String(participant._id);
+        io.in(id).socketsJoin(String(conversation._id));
+        if (id !== userId) io.to(id).emit("new-group", formatted);
+      }
     }
 
     return res.status(201).json({ conversation: formatted });
@@ -128,6 +130,8 @@ export const getConversations = async (req, res) => {
       .lean(); // Tối ưu: Dùng lean() để giảm tải bộ nhớ RAM Mongoose Document
 
     const formatted = conversations.map((convo) => {
+      const own = convo.participants.find(p => String(p.userId?._id) === String(userId));
+      if (convo.type === "group" && convo.lastMessage?.createdAt < own?.joinedAt) convo.lastMessage = null;
       const participants = (convo.participants || []).map((p) => ({
         _id: p.userId?._id,
         displayName: p.userId?.displayName,
@@ -167,6 +171,7 @@ export const getConversationById = async (req, res) => {
       return res.status(404).json({ message: "Không tìm thấy" });
     }
 
+    if (req.joinedAt && conversation.lastMessage?.createdAt < req.joinedAt) conversation.lastMessage = null;
     const participants = (conversation.participants || []).map((p) => ({
       _id: p.userId?._id,
       displayName: p.userId?.displayName,
@@ -199,9 +204,8 @@ export const getMessages = async (req, res) => {
       deletedFor: { $ne: userId }, // lọc tin bị ẩn
     };
 
-    if (cursor) {
-      query.createdAt = { $lt: new Date(cursor) };
-    }
+    if (req.joinedAt) query.createdAt = { $gte: req.joinedAt };
+    if (cursor) query.createdAt = { ...query.createdAt, $lt: new Date(cursor) };
 
     let messages = await Message.find(query)
       .select("+isRecalled +recalledAt +deletedFor")
@@ -210,6 +214,7 @@ export const getMessages = async (req, res) => {
       .populate({
         path: "replyTo",
         select: "content senderId isRecalled",
+        match: { conversationId, ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}) },
       })
       .lean(); // Tối ưu: Dùng lean()
 
@@ -250,6 +255,7 @@ export const getMessagesAround = async (req, res) => {
     const baseFilter = {
       conversationId,
       deletedFor: { $ne: userId },
+      ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}),
     };
 
     const target = await Message.findOne({
@@ -260,6 +266,7 @@ export const getMessagesAround = async (req, res) => {
       .populate({
         path: "replyTo",
         select: "content senderId isRecalled",
+        match: { conversationId, ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}) },
       })
       .lean();
 
@@ -275,7 +282,7 @@ export const getMessagesAround = async (req, res) => {
     const [beforeRaw, afterRaw] = await Promise.all([
       Message.find({
         ...baseFilter,
-        createdAt: { $lt: target.createdAt },
+        createdAt: { ...(req.joinedAt ? { $gte: req.joinedAt } : {}), $lt: target.createdAt },
       })
         .select("+isRecalled +recalledAt +deletedFor")
         .sort({ createdAt: -1 })
@@ -283,11 +290,12 @@ export const getMessagesAround = async (req, res) => {
         .populate({
           path: "replyTo",
           select: "content senderId isRecalled",
+        match: { conversationId, ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}) },
         })
         .lean(),
       Message.find({
         ...baseFilter,
-        createdAt: { $gt: target.createdAt },
+        createdAt: { ...(req.joinedAt ? { $gte: req.joinedAt } : {}), $gt: target.createdAt },
       })
         .select("+isRecalled +recalledAt +deletedFor")
         .sort({ createdAt: 1 })
@@ -295,6 +303,7 @@ export const getMessagesAround = async (req, res) => {
         .populate({
           path: "replyTo",
           select: "content senderId isRecalled",
+        match: { conversationId, ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}) },
         })
         .lean(),
     ]);
@@ -358,6 +367,7 @@ export const markAsSeen = async (req, res) => {
     }
 
     const last = conversation.lastMessage;
+    if (req.joinedAt && last?.createdAt < req.joinedAt) return res.status(200).json({ message: "No visible messages" });
 
     if (!last) {
       return res.status(200).json({
@@ -381,7 +391,9 @@ export const markAsSeen = async (req, res) => {
       .populate("lastMessage.sender", "displayName avatarUrl")
       .populate("seenBy", "displayName avatarUrl");
 
-    io.to(conversationId).emit("read-message", {
+    if (conversation.type === "group") {
+      io.to(conversationId).emit("group:updated", { conversationId, conversation: null });
+    } else io.to(conversationId).emit("read-message", {
       conversation: updated,
       lastMessage: {
         _id: updated?.lastMessage?._id,
@@ -556,6 +568,8 @@ export const getPinnedMessages = async (req, res) => {
     const messages = await Message.find({
       conversationId: id,
       isPinned: true,
+      deletedFor: { $ne: req.user._id },
+      ...(req.joinedAt ? { createdAt: { $gte: req.joinedAt } } : {}),
     })
       .sort({ pinnedAt: -1 })
       .lean(); // Tối ưu: Dùng lean()

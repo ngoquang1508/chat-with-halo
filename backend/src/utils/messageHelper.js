@@ -24,8 +24,8 @@ export const updateConversationAfterCreateMessage = (
 };
 
 export const emitNewMessage = (io, conversation, message, sender) => {
-  io.to(conversation._id.toString()).emit("new-message", {
-    message,
+  const emit = (room, visibleMessage) => io.to(room).emit("new-message", {
+    message: visibleMessage,
     conversation: {
       _id: conversation._id,
       lastMessage: {
@@ -42,4 +42,10 @@ export const emitNewMessage = (io, conversation, message, sender) => {
     },
     unreadCounts: Object.fromEntries(conversation.unreadCounts),
   });
+  if (conversation.type !== "group") return emit(conversation._id.toString(), message);
+  for (const p of conversation.participants) {
+    const visible = message.toObject();
+    if (visible.replyTo && (!visible.replyTo.createdAt || visible.replyTo.createdAt < p.joinedAt)) visible.replyTo = null;
+    emit(String(p.userId), visible);
+  }
 };

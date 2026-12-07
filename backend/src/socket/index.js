@@ -3,6 +3,8 @@ import http from "http";
 import express from "express";
 import { socketAuthMiddleware } from "../middlewares/socketMiddleware.js";
 import { getUserConversationsForSocketIO } from "../controllers/conversationController.js";
+import Conversation from "../models/Conversation.js";
+import { withConversationLock } from "../utils/conversationLock.js";
 
 const app = express();
 
@@ -35,17 +37,6 @@ io.on("connection", async (socket) => {
   // Phát danh sách user online (dạng chuỗi ID)
   io.emit("online-users", Array.from(onlineUsers.keys()));
 
-  const conversationIds = await getUserConversationsForSocketIO(user._id);
-  conversationIds.forEach((id) => {
-    socket.join(id);
-  });
-
-  socket.on("join-conversation", (conversationId) => {
-    socket.join(conversationId);
-  });
-
-  socket.join(userId);
-
   socket.on("disconnect", () => {
     const userSockets = onlineUsers.get(userId);
     if (userSockets) {
@@ -57,6 +48,27 @@ io.on("connection", async (socket) => {
     }
     io.emit("online-users", Array.from(onlineUsers.keys()));
   });
+
+  socket.on("join-conversation", async (conversationId) => {
+    try {
+      if (typeof conversationId !== "string") return;
+      await withConversationLock(conversationId, async () => {
+        if (socket.connected && await Conversation.exists({ _id: conversationId, "participants.userId": user._id })) await socket.join(conversationId);
+      });
+    } catch (error) { console.error("Invalid socket join", error); }
+  });
+
+  socket.join(userId);
+  const conversationIds = await getUserConversationsForSocketIO(user._id);
+  for (const id of conversationIds) {
+    await withConversationLock(id, async () => {
+      if (socket.connected && await Conversation.exists({ _id: id, "participants.userId": user._id })) await socket.join(id);
+    });
+  }
+
+
+
+
 });
 
 export { io, app, server };
