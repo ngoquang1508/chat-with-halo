@@ -2,6 +2,8 @@ import express from "express";
 import {
   createConversation,
   getConversations,
+  getGroups,
+  reopenGroup,
   getConversationById,
   getMessages,
   getMessagesAround,
@@ -24,7 +26,9 @@ router.post("/", (req, res, next) => {
   next();
 }, checkFriendship, createConversation);
 router.get("/", getConversations);
+router.get("/groups", getGroups);
 const locked = (...handlers) => lockRoute(req => req.params.conversationId || req.params.id, ...handlers);
+router.patch("/:conversationId/reopen", locked(conversationAccess, reopenGroup));
 router.get("/:conversationId", locked(conversationAccess, getConversationById));
 router.get("/:conversationId/messages", locked(conversationAccess, getMessages));
 router.get("/:conversationId/messages/around/:messageId", locked(conversationAccess, getMessagesAround));

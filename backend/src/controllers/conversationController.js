@@ -13,6 +13,8 @@ const handler = (service) => async (req, res) => {
 
 export const createConversation = handler(conversationService.createConversation);
 export const getConversations = handler(conversationService.getConversations);
+export const getGroups = handler(conversationService.getGroups);
+export const reopenGroup = handler(conversationService.reopenGroup);
 export const getConversationById = handler(conversationService.getConversationById);
 export const getMessages = handler(conversationService.getMessages);
 export const getMessagesAround = handler(conversationService.getMessagesAround);

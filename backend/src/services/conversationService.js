@@ -100,15 +100,13 @@ export const createConversation = async (input) => {
   }
 };
 
-export const getConversations = async (input) => {
+const listConversations = async (input, groupsOnly = false) => {
   try {
     const userId = input.user._id;
 
     const conversations = await Conversation.find({
       "participants.userId": userId,
-      hiddenFor: {
-        $ne: userId,
-      },
+      ...(groupsOnly ? { type: "group" } : { hiddenFor: { $ne: userId } }),
     })
       .sort({ lastMessageAt: -1 })
       .populate({
@@ -148,6 +146,27 @@ export const getConversations = async (input) => {
     return respond(500, {
       message: "Lỗi hệ thống",
     });
+  }
+};
+
+export const getConversations = (input) => listConversations(input);
+export const getGroups = (input) => listConversations(input, true);
+
+export const reopenGroup = async (input) => {
+  try {
+    const { conversationId } = input.params;
+    const userId = input.user._id;
+    // Include membership in the update so a removed member cannot reopen a group.
+    const conversation = await Conversation.findOneAndUpdate(
+      { _id: conversationId, type: "group", "participants.userId": userId },
+      { $pull: { hiddenFor: userId } },
+      { new: true },
+    );
+    if (!conversation) return respond(404, { message: "Group not found" });
+    return respond(200, { message: "Conversation đã được mở lại." });
+  } catch (error) {
+    console.error("Lỗi khi mở lại group: ", error);
+    return respond(500, { message: "Lỗi hệ thống" });
   }
 };
 

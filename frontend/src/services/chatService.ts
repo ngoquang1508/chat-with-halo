@@ -19,6 +19,15 @@ export const chatService = {
     return res.data;
   },
 
+  async fetchGroups(): Promise<ConversationResponse> {
+    const res = await api.get("/conversations/groups");
+    return res.data;
+  },
+
+  async reopenGroup(convoId: string): Promise<void> {
+    await api.patch(`/conversations/${convoId}/reopen`);
+  },
+
   async fetchMessages(id: string, cursor?: string): Promise<FetchMessageProps> {
     const res = await api.get(
       `/conversations/${id}/messages?limit=${pageLimit}&cursor=${cursor}`,

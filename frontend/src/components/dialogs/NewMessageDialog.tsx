@@ -11,6 +11,8 @@ import UserAvatar from "@/components/common/UserAvatar";
 import { useFriendStore } from "@/stores/useFriendStore";
 import { useChatStore } from "@/stores/useChatStore";
 import type { Friend } from "@/types/user";
+import type { Conversation } from "@/types/chat";
+import { chatService } from "@/services/chatService";
 import {
   Search,
   Users,
@@ -21,6 +23,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
+import GroupChatAvatar from "../common/GroupChatAvatar";
 
 interface Props {
   onClose: () => void;
@@ -32,6 +35,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
   const {
     conversations,
     createConversation,
+    fetchConversationById,
     fetchMessages,
     setActiveConversation,
     loading,
@@ -43,6 +47,9 @@ const NewMessageDialog = ({ onClose }: Props) => {
   const [groupName, setGroupName] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<Friend[]>([]);
   const [isCreating, setIsCreating] = useState(false);
+  const [groups, setGroups] = useState<Conversation[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(true);
+  const [groupsError, setGroupsError] = useState(false);
 
   const isBusy = isCreating || loading;
   const keyword = search.trim().toLowerCase();
@@ -53,6 +60,21 @@ const NewMessageDialog = ({ onClose }: Props) => {
       getFriends();
     }
   }, [friends.length, getFriends]);
+
+  useEffect(() => {
+    let cancelled = false;
+    chatService.fetchGroups()
+      .then(({ conversations: result }) => {
+        if (!cancelled) setGroups(result);
+      })
+      .catch(() => {
+        if (!cancelled) setGroupsError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setGroupsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   // Filter friends
   const filteredFriends = useMemo(() => {
@@ -67,7 +89,10 @@ const NewMessageDialog = ({ onClose }: Props) => {
 
   // Filter groups
   const filteredGroups = useMemo(() => {
-    return conversations.filter((conversation) => {
+    const allGroups = new Map(groups.map((group) => [group._id, group]));
+    conversations.filter((conversation) => conversation.type === "group")
+      .forEach((group) => allGroups.set(group._id, group));
+    return Array.from(allGroups.values()).filter((conversation) => {
       if (conversation.type !== "group") return false;
 
       return (
@@ -75,7 +100,7 @@ const NewMessageDialog = ({ onClose }: Props) => {
         conversation.group?.name?.toLowerCase().includes(keyword)
       );
     });
-  }, [conversations, keyword]);
+  }, [conversations, groups, keyword]);
 
   // Reset group form
   const resetGroupForm = () => {
@@ -133,6 +158,8 @@ const NewMessageDialog = ({ onClose }: Props) => {
     try {
       setIsCreating(true);
 
+      await chatService.reopenGroup(conversationId);
+      await fetchConversationById(conversationId);
       setActiveConversation(conversationId);
       await fetchMessages(conversationId);
 
@@ -379,7 +406,10 @@ const NewMessageDialog = ({ onClose }: Props) => {
                   className="flex w-full items-center gap-3 rounded-sm p-2 text-left transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
-                    <Users className="size-5 text-primary" />
+                    <GroupChatAvatar 
+                      type="sidebar"
+                      participants={conversation.participants} 
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -394,9 +424,16 @@ const NewMessageDialog = ({ onClose }: Props) => {
                 </button>
               ))}
 
+            {!isGroupMode && groupsLoading && (
+              <p className="py-2 text-center text-xs text-muted-foreground">Đang tải danh sách nhóm...</p>
+            )}
+            {!isGroupMode && groupsError && (
+              <p className="py-2 text-center text-xs text-destructive">Không thể tải đầy đủ danh sách nhóm. Vui lòng mở lại hộp thoại để thử lại.</p>
+            )}
+
             {/* Empty state */}
             {filteredFriends.length === 0 &&
-              (isGroupMode || filteredGroups.length === 0) && (
+              (isGroupMode || (!groupsLoading && !groupsError && filteredGroups.length === 0)) && (
                 <div className="py-8 text-center text-sm text-muted-foreground">
                   Không tìm thấy kết quả phù hợp
                 </div>
