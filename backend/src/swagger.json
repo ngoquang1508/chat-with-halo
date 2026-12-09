@@ -120,6 +120,39 @@
         "summary": "AuthMe",
         "tags": ["Authentication"],
         "responses": {}
+      },
+      "patch": {
+        "summary": "Cập nhật hồ sơ của người dùng hiện tại",
+        "description": "Yêu cầu access token Bearer. Chỉ cập nhật các trường được gửi; chuỗi được trim. bio và phone nhận null hoặc chuỗi rỗng để xóa. phone không yêu cầu duy nhất.",
+        "tags": ["Users"],
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "minProperties": 1, "additionalProperties": false,
+            "properties": {
+              "displayName": { "type": "string", "minLength": 1, "description": "Không được rỗng sau khi trim" },
+              "bio": { "type": "string", "nullable": true, "maxLength": 500, "description": "Tối đa 500 ký tự sau khi trim" },
+              "phone": { "type": "string", "nullable": true, "description": "Sau khi trim, gồm 7–15 chữ số, có thể bắt đầu bằng + và chứa dấu cách, ngoặc hoặc gạch nối; chuỗi rỗng để xóa." }
+            }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "Hồ sơ sau cập nhật", "content": { "application/json": { "schema": {
+            "type": "object", "properties": { "user": { "type": "object", "properties": {
+              "_id": { "type": "string" }, "username": { "type": "string" },
+              "email": { "type": "string" }, "displayName": { "type": "string" },
+              "avatarUrl": { "type": "string" }, "bio": { "type": "string", "nullable": true },
+              "phone": { "type": "string", "nullable": true }, "createdAt": { "type": "string", "format": "date-time" },
+              "updatedAt": { "type": "string", "format": "date-time" }
+            } } }
+          } } } },
+          "400": { "description": "Dữ liệu không hợp lệ" },
+          "401": { "description": "Thiếu access token" },
+          "403": { "description": "Access token không hợp lệ hoặc hết hạn" },
+          "404": { "description": "Người dùng không tồn tại" },
+          "500": { "description": "Lỗi hệ thống" }
+        }
       }
     },
     "/friends/requests": {

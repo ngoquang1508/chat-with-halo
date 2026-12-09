@@ -2,6 +2,11 @@ import { uploadImageFromBuffer } from "../middlewares/uploadMiddleware.js";
 import User from "../models/User.js";
 import { v2 as cloudinary } from "cloudinary";
 
+export const updateProfile = (userId, updates) =>
+  User.findByIdAndUpdate(userId, { $set: updates }, { new: true, runValidators: true })
+    .select("_id username email displayName avatarUrl bio phone createdAt updatedAt")
+    .lean();
+
 export const searchUserByUsername = async (username, user) => {
   const trimmed = username.trim();
   const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
