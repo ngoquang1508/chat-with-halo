@@ -1,73 +1,123 @@
-# React + TypeScript + Vite
+# Halo Chat — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + TypeScript + Vite frontend for the Halo Chat application.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Tech Stack
 
-## React Compiler
+- **Framework & Build**: React 18, TypeScript (`~5.9.3`), Vite 7 (`@vitejs/plugin-react`)
+- **Routing**: React Router 7 (`react-router`)
+- **State Management**: Zustand 5 (with `persist` middleware for auth, chat, and theme state)
+- **Networking**: Axios (with automatic JWT refresh interceptor), `socket.io-client`
+- **Styling & UI**: Tailwind CSS v4 (`@tailwindcss/vite`), Radix UI primitives, `lucide-react`, `sonner` (toasts)
+- **Forms & Validation**: `react-hook-form`, `zod`, `@hookform/resolvers`
+- **Rich Chat Features**: `emoji-mart` / `@emoji-mart/react`, `react-infinite-scroll-component`, `react-easy-crop`
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the ESLint configuration
+## Architecture & Routing
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### Routes (`src/App.tsx`)
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+| Path | Access | Page |
+| --- | --- | --- |
+| `/signin` | Public | `SignInPage` |
+| `/signup` | Public | `SignUpPage` |
+| `/` | Protected (`ProtectedRoute`) | `ChatAppPage` |
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+On startup, `App.tsx` requests browser notification permission, syncs dark/light mode via `useThemeStore`, clears tab notifications on `visibilitychange`, and automatically connects/disconnects the Socket.IO client when `accessToken` changes.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Responsive Layout (`src/pages/ChatAppPage.tsx`)
+
+`ChatAppPage` implements a responsive 4-column desktop / mobile-adaptive layout:
+
+1. **Navigation Rail / Bottom Nav** (`AppSideNav`, `AppBottomNav`): Switches between `conversations`, `friends`, and `profile` tabs, and triggers Add Friend and Friend Request modals.
+2. **Secondary Sidebar** (`ChatSidebar` or `ProfileSidebarPanel`): Displays conversation list, filters, group panel, stories row, and search, or profile sections (`appearance`, `account`, `privacy`).
+3. **Main Window** (`ChatWindow`, `PeopleView`, or `ChatWelcomeScreen`): Active chat message feed with infinite scroll, pinned message banner, reply preview, floating input, or the friends/people management view.
+4. **Info Panel** (`ConversationInfoPanel`): Collapsible right column on desktop (`lg:flex`) or slide-over drawer on smaller viewports showing conversation profile, group member management, and actions (mute, hide, leave, disband).
+
+---
+
+## Directory Structure
+
+```text
+frontend/src/
+├── components/
+│   ├── auth/            # ProtectedRoute, Logout, signin-form, signup-form
+│   ├── chat/
+│   │   ├── info/        # ConversationInfoPanel, ConversationProfile, GroupMembers, ConversationActions
+│   │   ├── sidebar/     # ChatSidebar, ConversationList, ConversationCard, ConversationFilters, GroupsSidebarPanel, SearchSidebar, FriendsStoriesRow
+│   │   └── window/      # ChatWindow, ChatWindowBody, ChatHeader, FloatingMessageInput, MessageItem, MessageBubble, EmojiPicker, ActionButtons
+│   ├── common/          # UserAvatar, GroupChatAvatar, StatusBadge, Logo, FloatingInput
+│   ├── dialogs/         # NewMessageDialog, AddGroupMembersDialog, MuteDialog, confirmation dialogs
+│   ├── friends/         # PeopleView, AddFriendModal, FriendRequestDialog, FriendItemCard, RequestItemCard
+│   ├── navigation/      # AppSideNav, AppBottomNav
+│   ├── profile/         # ProfileDialog, ProfileSidebarPanel, PersonalInfoForm, PreferencesForm, PrivacySettings, AvatarUploader
+│   ├── skeleton/        # Loading skeletons for chat, conversations, messages, avatars
+│   └── ui/              # Radix UI + Tailwind reusable primitives
+├── hooks/               # use-mobile, useChatScroll, useConversationInfo, usePeopleView
+├── lib/                 # axios.ts, notification.ts, utils.ts
+├── pages/               # SignInPage, SignUpPage, ChatAppPage
+├── services/            # authService, chatService, friendService, userService
+├── stores/              # Zustand stores
+├── types/               # chat.ts, navigation.ts, store.ts, user.ts
+└── utils/               # cropImage.ts
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+---
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## State Management (Zustand)
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Store | Persistence | Responsibilities |
+| --- | --- | --- |
+| `useAuthStore` | `auth-storage` (`user` only) | `accessToken`, `user`, `signUp`, `signIn`, `signOut`, `fetchMe`, `refresh`, `clearState` |
+| `useChatStore` | `persist` | `conversations`, `messages` (by conversation ID with cursors), `activeConversationId`, `pinnedMessages`, `replyingTo`, `scrollTargetMessageId`, group access tracking |
+| `useFriendStore` | In-memory | `friends`, `receivedList`, `sentList`, `unreadRequestCount`, `isRequestDialogOpen`, user search, request actions |
+| `useSocketStore` | In-memory | `socket` instance, `onlineUsers`, Socket.IO event listeners (`new-message`, `read-message`, `group:*`, `new-group`, `show-conversation`, `message:*`, `friend-request:*`) |
+| `useThemeStore` | `theme-storage` | `isDark` boolean, `toggleTheme`, `setTheme` (toggles `dark` class on `document.documentElement`) |
+| `useUserStore` | In-memory | `updateAvatarUrl` (uploads avatar and refreshes user/conversations) |
+
+---
+
+## API & Socket.IO Integration
+
+- **Axios Client (`src/lib/axios.ts`)**:
+  - Configured with `baseURL: import.meta.env.VITE_API_URL` and `withCredentials: true`.
+  - **Request Interceptor**: Attaches `Authorization: Bearer <accessToken>` from `useAuthStore`.
+  - **Response Interceptor**: Intercepts `403` responses with `"Access token hết hạn hoặc không đúng"`, queues concurrent failed requests while calling `POST /auth/refresh`, updates the access token, and retries queued requests. Clears auth state if refresh fails.
+- **Socket.IO Client (`src/stores/useSocketStore.ts`)**:
+  - Connects to `import.meta.env.VITE_SOCKET_URL` using `transports: ["websocket"]` and `auth: { token: accessToken }`.
+  - Automatically joins/leaves conversation rooms and updates Zustand stores in real time.
+- **Vite Dev Proxy (`vite.config.ts`)**:
+  - Proxies `/api` requests to `http://localhost:5001` during local development, and resolves `@/` to `./src`.
+
+---
+
+## Environment Variables
+
+| Variable | Description | Development Value (`.env.development`) |
+| --- | --- | --- |
+| `VITE_API_URL` | Base URL for REST API requests | `http://localhost:5001/api` |
+| `VITE_SOCKET_URL` | Base URL for Socket.IO connection | `http://localhost:5001/` |
+
+---
+
+## Scripts & Setup
+
+```bash
+# Install dependencies
+npm install
+
+# Start development server (with HMR)
+npm run dev
+
+# Type-check and build for production
+npm run build
+
+# Run ESLint
+npm run lint
+
+# Preview production build
+npm run preview
 ```
