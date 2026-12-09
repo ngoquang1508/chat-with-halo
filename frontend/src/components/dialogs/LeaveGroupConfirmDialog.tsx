@@ -35,12 +35,12 @@ export const LeaveGroupConfirmDialog: React.FC<
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <AlertDialogFooter className="flex ">
-            <AlertDialogCancel className="flex-1 rounded-xl hover:!bg-transparent hover:!text-current hover:!border-input">
+        <AlertDialogFooter>
+            <AlertDialogCancel>
             Hủy
             </AlertDialogCancel>
 
-            <AlertDialogAction className="rounded-xl flex-1" onClick={onConfirm}>
+            <AlertDialogAction onClick={onConfirm}>
             Rời nhóm
             </AlertDialogAction>
         </AlertDialogFooter>
