@@ -8,6 +8,42 @@ interface GroupChatAvatarProps {
 }
 
 const GroupChatAvatar = ({ participants, type }: GroupChatAvatarProps) => {
+  if (type === "sidebar") {
+    if (participants.length <= 1) {
+      const member = participants[0];
+      return (
+        <UserAvatar
+          type="sidebar"
+          name={member?.displayName ?? "Nhóm"}
+          avatarUrl={member?.avatarUrl ?? undefined}
+        />
+      );
+    }
+
+    return (
+      <div className="grid size-10 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-full bg-muted">
+        {participants.slice(0, 3).map((member, index) => (
+          <UserAvatar
+            key={member._id ?? index}
+            type="sidebar"
+            name={member.displayName}
+            avatarUrl={member.avatarUrl ?? undefined}
+            className={participants.length === 2
+              ? "row-span-2 !h-full !w-5 !rounded-none !text-[10px]"
+              : participants.length === 3 && index === 2
+                ? "col-span-2 !h-5 !w-full !rounded-none !text-[10px]"
+                : "!size-5 !rounded-none !text-[10px]"}
+          />
+        ))}
+        {participants.length > 3 && (
+          <div className="flex size-5 items-center justify-center bg-muted text-muted-foreground">
+            <Ellipsis className="size-4" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const avatars = [];
   const limit = Math.min(participants.length, 3);
 

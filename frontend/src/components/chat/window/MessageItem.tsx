@@ -89,8 +89,13 @@ const MessageItem = ({
   // Tin nhắn hệ thống
   if (message.type === "system") {
     return (
-      <div className="flex justify-center my-1">
-        <span className="text-xs text-muted-foreground bg-muted px-3 py-1 rounded-full">
+      <div className="flex flex-col justify-center items-center">
+        {isShowTime && (
+          <span className="flex justify-center font-bold text-xs text-muted-foreground mt-2.5 mb-1">
+            {formatMessageTime(new Date(message.createdAt))}
+          </span>
+        )}
+        <span className="max-w-[90vw] my-2 text-center text-xs text-muted-foreground italic">
           {message.content}
         </span>
       </div>
@@ -104,7 +109,7 @@ const MessageItem = ({
       className="flex flex-col mb-1.5"
     >
       {isShowTime && (
-        <span className="flex justify-center text-xs text-muted-foreground mt-2.5 mb-1">
+        <span className="flex justify-center font-bold text-xs text-muted-foreground mt-2.5 mb-1">
           {formatMessageTime(new Date(message.createdAt))}
         </span>
       )}

@@ -107,10 +107,20 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             onClick={onToggleInfo}
           >
             {isGroup ? (
-              <GroupChatAvatar
-                participants={chat.participants}
-                type="chat"
-              />
+              <>
+                <div className="hidden sm:block">
+                  <GroupChatAvatar
+                  participants={chat.participants}
+                  type="chat"
+                  />
+                </div>
+                <div className="sm:hidden">
+                  <GroupChatAvatar
+                  participants={chat.participants}
+                  type="sidebar"
+                  />
+                </div>
+              </>
             ) : (
               <div className="relative">
                 <UserAvatar

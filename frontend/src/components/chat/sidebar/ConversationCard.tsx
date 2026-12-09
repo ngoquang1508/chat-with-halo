@@ -91,9 +91,9 @@ export const ConversationCard: React.FC<ConversationCardProps> = ({
 
           {/* Phần giữa: Tên & Tin nhắn cuối */}
           <div className="flex flex-col min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1 mb-0.5">
+            <div className="flex min-w-0 items-center justify-between gap-1 mb-0.5">
               <span
-                className={`font-semibold text-sm truncate ${
+                className={`min-w-0 flex-1 font-semibold text-sm truncate ${
                   isActive
                     ? "text-[#5865F2] dark:text-indigo-400"
                     : "text-slate-800 dark:text-slate-100"
@@ -114,9 +114,9 @@ export const ConversationCard: React.FC<ConversationCardProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center justify-between gap-2">
               <p
-                className={`text-xs truncate max-w-[190px] ${
+                className={`min-w-0 flex-1 text-xs truncate ${
                   unreadCount > 0
                     ? "font-bold text-slate-900 dark:text-white"
                     : "text-slate-500 dark:text-slate-400"
