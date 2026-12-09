@@ -3,17 +3,19 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { useFriendStore } from "@/stores/useFriendStore";
+import { friendService } from "@/services/friendService";
 import UserAvatar from "@/components/common/UserAvatar";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { Friend, FriendRequest, User } from "@/types/user";
+import type { Friend, FriendRequest, FriendSuggestion, User } from "@/types/user";
 
 const SEARCH_COOLDOWN_MS = 1000;
 
 export interface PeopleSearchSectionProps {
   friends: Friend[];
   pendingReceived: FriendRequest[];
+  receivedList: FriendRequest[];
   sentList: FriendRequest[];
   processingRequestId: string | null;
   onAccept: (requestId: string) => void;
@@ -23,6 +25,7 @@ export interface PeopleSearchSectionProps {
 export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
   friends,
   pendingReceived,
+  receivedList,
   sentList,
   onAccept,
   onDecline,
@@ -38,6 +41,29 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
 
   const [acceptedRequestIds, setAcceptedRequestIds] = useState<string[]>([]);
   const [acceptingRequestId, setAcceptingRequestId] = useState<string | null>(null);
+
+  const [suggestions, setSuggestions] = useState<FriendSuggestion[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(true);
+  const [suggestionsError, setSuggestionsError] = useState(false);
+  const [suggestionsAttempt, setSuggestionsAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setSuggestionsLoading(true);
+    setSuggestionsError(false);
+    friendService.getSuggestions()
+      .then((result) => {
+        if (active) setSuggestions(result);
+      })
+      .catch((error) => {
+        console.error("Lỗi tải gợi ý bạn bè:", error);
+        if (active) setSuggestionsError(true);
+      })
+      .finally(() => {
+        if (active) setSuggestionsLoading(false);
+      });
+    return () => { active = false; };
+  }, [suggestionsAttempt]);
 
   const [searchedUsers, setSearchedUsers] = useState<User[]>([]);
   const [submittedQuery, setSubmittedQuery] = useState("");
@@ -64,6 +90,21 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
       (user) => !friendIds.has(String(user._id)),
     );
   }, [searchedUsers, friends]);
+
+  const visibleSuggestions = useMemo(() => {
+    const excludedIds = new Set([
+      ...friends.map((friend) => String(friend._id)),
+      ...receivedList
+        .filter((request) => (request.status ?? "pending") === "pending" || request.status === "declined")
+        .map((request) => String(request.from?._id)),
+      ...sentList
+        .filter((request) => (request.status ?? "pending") === "pending" || request.status === "declined")
+        .map((request) => String(request.to?._id)),
+      ...sentRemoteIds,
+    ]);
+    return suggestions.filter((user) => !excludedIds.has(String(user._id)));
+  }, [suggestions, friends, receivedList, sentList, sentRemoteIds]);
+  const displayedUsers = hasSearchedRemote ? nonFriendSearchResults : visibleSuggestions;
 
   // Tìm kiếm người dùng trên server
   const handleRemoteSearch = async (e: React.FormEvent) => {
@@ -280,19 +321,30 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
         </div>
       </div>
 
-      {/* Kết quả tìm kiếm người dùng */}
-      {hasSearchedRemote && (
+      {/* Gợi ý hoặc kết quả tìm kiếm người dùng */}
+      {!hasSearchedRemote && suggestionsLoading ? (
+        <div role="status" className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+          <Loader2 className="size-4 animate-spin" /> Đang tải gợi ý bạn bè...
+        </div>
+      ) : !hasSearchedRemote && suggestionsError ? (
+        <div role="alert" className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+          Không thể tải gợi ý bạn bè.
+          <Button type="button" variant="outline" size="sm" onClick={() => setSuggestionsAttempt((attempt) => attempt + 1)}>
+            Thử lại
+          </Button>
+        </div>
+      ) : (
         <div className="space-y-2.5">
-          {nonFriendSearchResults.length > 0 && (
+          {hasSearchedRemote && nonFriendSearchResults.length > 0 && (
             <p className="text-xs font-bold tracking-wider text-slate-500 dark:text-slate-400">
               Tìm thấy {nonFriendSearchResults.length} kết quả tìm kiếm cho "
               {submittedQuery}"
             </p>
           )}
 
-          {nonFriendSearchResults.length > 0 ? (
+          {displayedUsers.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-              {nonFriendSearchResults.map((foundUser, index) => {
+              {displayedUsers.map((foundUser, index) => {
                 const userId = String(foundUser._id);
 
                 const receivedRequest = pendingReceived.find(
@@ -337,6 +389,12 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
                         <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                           @{foundUser.username}
                         </p>
+
+                        {"mutualFriendsCount" in foundUser && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                            {foundUser.mutualFriendsCount} bạn chung
+                          </p>
+                        )}
 
                         {foundUser.bio && (
                           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
@@ -401,11 +459,13 @@ export const PeopleSearchSection: React.FC<PeopleSearchSectionProps> = ({
             </div>
           ) : (
             <div className="p-4 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 text-sm text-slate-500 dark:text-slate-400">
-              Không tìm thấy kết quả nào liên quan đến{" "}
-              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                "{submittedQuery}"
-              </span>
-              .
+              {hasSearchedRemote ? (
+                <>Không tìm thấy kết quả nào liên quan đến{" "}
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    "{submittedQuery}"
+                  </span>.
+                </>
+              ) : "Chưa có gợi ý bạn bè nào."}
             </div>
           )}
         </div>

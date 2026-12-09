@@ -8,6 +8,7 @@ import OnlineFriendsSection from "./sections/OnlineFriendsSection";
 import AllFriendsSection from "./sections/AllFriendsSection";
 import FriendRequestsSection from "./sections/FriendRequestsSection";
 import { usePeopleView } from "@/hooks/usePeopleView";
+import { useAuthStore } from "@/stores/useAuthStore";
 
 interface PeopleViewProps {
   onStartChat?: () => void;
@@ -17,6 +18,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
   onStartChat,
 }) => {
   const people = usePeopleView({ onStartChat });
+  const userId = useAuthStore((state) => state.user?._id);
   const headerRef = React.useRef<HTMLElement>(null);
   const [headerHeight, setHeaderHeight] = React.useState(110);
 
@@ -36,8 +38,10 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
 
   const searchSection = (
     <PeopleSearchSection
+      key={userId}
       friends={people.friends}
       pendingReceived={people.pendingReceived}
+      receivedList={people.receivedList}
       sentList={people.sentList}
       processingRequestId={people.processingRequestId}
       onAccept={people.handleAccept}

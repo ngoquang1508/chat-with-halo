@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Friend from "../models/Friend.js";
 import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
@@ -86,6 +87,49 @@ export const getAllFriends = async (userId) => {
   return friendships.map((f) =>
     f.userA._id.toString() === userId.toString() ? f.userB : f.userA,
   );
+};
+
+export const getFriendSuggestions = async (userId, limit = 20) => {
+  const id = new mongoose.Types.ObjectId(userId.toString());
+  const friendships = await Friend.find({ $or: [{ userA: id }, { userB: id }] })
+    .select("userA userB")
+    .lean();
+  const friendIds = friendships.map(({ userA, userB }) =>
+    userA.toString() === id.toString() ? userB : userA,
+  );
+  if (!friendIds.length) return [];
+
+  return Friend.aggregate([
+    { $match: { $or: [{ userA: { $in: friendIds } }, { userB: { $in: friendIds } }] } },
+    { $project: { edges: [
+      { mutual: "$userA", candidate: "$userB" },
+      { mutual: "$userB", candidate: "$userA" },
+    ] } },
+    { $unwind: "$edges" },
+    { $match: { "edges.mutual": { $in: friendIds }, "edges.candidate": { $nin: [id, ...friendIds] } } },
+    { $group: { _id: "$edges.candidate", mutuals: { $addToSet: "$edges.mutual" } } },
+    { $lookup: {
+      from: FriendRequest.collection.name,
+      let: { candidate: "$_id" },
+      pipeline: [
+        { $match: { status: { $in: ["pending", "declined"] }, $expr: { $or: [
+          { $and: [{ $eq: ["$from", id] }, { $eq: ["$to", "$$candidate"] }] },
+          { $and: [{ $eq: ["$to", id] }, { $eq: ["$from", "$$candidate"] }] },
+        ] } } },
+        { $limit: 1 },
+      ],
+      as: "blockedRequests",
+    } },
+    { $match: { "blockedRequests.0": { $exists: false } } },
+    { $lookup: { from: User.collection.name, localField: "_id", foreignField: "_id", as: "user" } },
+    { $unwind: "$user" },
+    { $project: {
+      username: "$user.username", displayName: "$user.displayName", avatarUrl: { $ifNull: ["$user.avatarUrl", null] },
+      mutualFriendsCount: { $size: "$mutuals" },
+    } },
+    { $sort: { mutualFriendsCount: -1, _id: 1 } },
+    { $limit: limit },
+  ]);
 };
 
 export const getFriendRequests = async (userId) => {

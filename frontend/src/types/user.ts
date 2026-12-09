@@ -18,6 +18,10 @@ export interface Friend {
   bio?: string;
 }
 
+export interface FriendSuggestion extends Friend {
+  mutualFriendsCount: number;
+}
+
 export interface FriendRequest {
   _id: string;
   from?: {

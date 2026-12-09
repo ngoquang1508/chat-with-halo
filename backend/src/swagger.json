@@ -174,6 +174,50 @@
         }
       }
     },
+    "/friends/suggestions": {
+      "get": {
+        "summary": "Gợi ý bạn bè theo số bạn chung",
+        "description": "Không bao gồm bản thân, bạn hiện tại và người có lời mời đang chờ hoặc đã bị từ chối theo một trong hai chiều.",
+        "tags": ["Friends"],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách gợi ý theo số bạn chung giảm dần",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "suggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "_id": { "type": "string" },
+                          "username": { "type": "string" },
+                          "displayName": { "type": "string" },
+                          "avatarUrl": { "type": "string", "nullable": true },
+                          "mutualFriendsCount": { "type": "integer" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "limit không hợp lệ" },
+          "500": { "description": "Lỗi hệ thống" }
+        }
+      }
+    },
     "/friends/": {
       "get": {
         "summary": "GetAllFriends",

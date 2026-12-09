@@ -111,6 +111,7 @@ export const usePeopleView = ({ onStartChat }: UsePeopleViewProps) => {
 
     return {
         friends,
+        receivedList,
         sentList,
         onlineUsers,
         onlineFriendsList,

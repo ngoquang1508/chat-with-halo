@@ -68,6 +68,20 @@ export const getAllFriends = async (req, res) => {
   }
 };
 
+export const getFriendSuggestions = async (req, res) => {
+  const rawLimit = req.query.limit;
+  if (rawLimit !== undefined && (typeof rawLimit !== "string" || !/^[1-9]\d*$/.test(rawLimit) || Number(rawLimit) > 50)) {
+    return res.status(400).json({ message: "limit phải là số nguyên từ 1 đến 50" });
+  }
+  try {
+    const suggestions = await friendService.getFriendSuggestions(req.user._id, rawLimit === undefined ? 20 : Number(rawLimit));
+    return res.status(200).json({ suggestions });
+  } catch (error) {
+    console.error("Lỗi khi lấy đề xuất bạn bè", error);
+    return res.status(500).json({ message: "Lỗi hệ thống" });
+  }
+};
+
 export const getFriendRequests = async (req, res) => {
   try {
     const { sent, received } = await friendService.getFriendRequests(req.user._id);

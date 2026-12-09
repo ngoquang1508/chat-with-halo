@@ -1,6 +1,12 @@
 import api from "@/lib/axios";
+import type { FriendSuggestion } from "@/types/user";
 
 export const friendService = {
+  async getSuggestions() {
+    const res = await api.get<{ suggestions: FriendSuggestion[] }>("/friends/suggestions");
+    return res.data.suggestions;
+  },
+
   async searchByUsername(username: string) {
     const res = await api.get(`/users/search?username=${encodeURIComponent(username)}`);
     return res.data.user;
